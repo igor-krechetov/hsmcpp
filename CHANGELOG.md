@@ -1,6 +1,10 @@
 # Changelog
 All notable changes to project will be documented in this file.
 
+## [1.1.1] - 2026-12-24
+### Fixed
+- Issue #12: Restoring a history state no longer deactivates states of parallel regions that are outside of the history's parent. Previously the forced transitions used to restore history were applied to every active state, so leaf states of unrelated parallel regions were replaced and lost.
+
 ## [1.1.0] - 2026-11-01
 ### Added
 - `HsmEventDispatcherSingleThread`: application-driven dispatcher that creates no threads. Events are processed in the application's thread by calling `dispatchEvents()`. Enable with `HSMBUILD_DISPATCHER_SINGLETHREAD`. It is the only built-in dispatcher that can be used with `HSMBUILD_THREAD_SAFETY=OFF` (also available through pkg-config as `hsmcpp_singlethread`).

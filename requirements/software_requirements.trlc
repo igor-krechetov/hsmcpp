@@ -564,6 +564,16 @@ section "History States" {
     parent      = SYS_HSM_025
   }
 
+  Software_Requirement SWR_HSM_159 {
+    summary     = "History Restoration Isolation"
+    description = "When a transition to a history state restores recorded substates, the library SHALL change the active status only of the parent state that owns the history state and its substates. The active status of all states outside that parent, including states of parallel regions, SHALL remain unchanged."
+    nature      = Nature.Functional
+    criticality = Criticality.NonSafety
+    verification = Verification_Method.Test
+    rationale   = "Restoring history only reconstructs the configuration of one composite state. Concurrent regions are independent of it, so their active states must not be affected."
+    parent      = SYS_HSM_078
+  }
+
   Software_Requirement SWR_HSM_036 {
     summary     = "Deep History Recording"
     description = "The recorded deep history of a parent state SHALL always reflect the complete active substate hierarchy that was active immediately before the most recent deactivation of that hierarchy, independently of whether the parent itself was exited. The recorded hierarchy SHALL be used for subsequent deep history restoration."

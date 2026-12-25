@@ -264,7 +264,7 @@ By default, this builds core library components, tests, and examples. You can di
 | --- | --- |
 | [PlatformIO](https://registry.platformio.org/libraries/igor-krechetov/hsmcpp) | ✅ |
 | [Arduino library registry](https://www.ardu-badge.com/hsmcpp) | ✅ |
-| [Conan](https://conan.io) | Planned |
+| [Conan](https://conan.io/center/recipes/hsmcpp) | ✅ |
 | Ubuntu | Planned |
 
 ## Dependencies

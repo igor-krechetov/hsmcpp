@@ -1,6 +1,9 @@
 // Copyright (C) 2021 Ihor Krechetov
 // Distributed under MIT license. See file LICENSE for details
 #include "hsm/ABCHsm.hpp"
+#include <chrono>
+#include <thread>
+
 #include "hsmcpp/HsmTypes.hpp"
 
 TEST_F(ABCHsm, history_simple) {
@@ -429,6 +432,80 @@ TEST_F(ABCHsm, history_parallel_shallow) {
     //-------------------------------------------
     // VALIDATION
     ASSERT_TRUE(compareStateLists(getActiveStates(), {AbcState::P1, AbcState::B, AbcState::C}));
+}
+
+TEST_F(ABCHsm, history_deep_keeps_other_parallel_regions) {
+    // https://github.com/igor-krechetov/hsmcpp/issues/12
+    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_137,HSMCPP.SWR_HSM_159");
+    TEST_DESCRIPTION(
+        "restoring deep history must not change active states of parallel regions "
+        "which are outside of the history's parent");
+    // *F -> P4 { P1 { *P3 { *A, B, H[*] }, C }  ||  P2 { *D, E } }
+    // P4 has two entry points (P1, P2) which form two parallel regions
+
+    //-------------------------------------------
+    // PRECONDITIONS
+    setInitialState(AbcState::F);
+
+    registerState<ABCHsm>(AbcState::F);
+    registerState<ABCHsm>(AbcState::A, this, &ABCHsm::onA);
+    registerState<ABCHsm>(AbcState::B, this, &ABCHsm::onB);
+    registerState<ABCHsm>(AbcState::C, this, &ABCHsm::onC);
+    registerState<ABCHsm>(AbcState::D, this, &ABCHsm::onD);
+    registerState<ABCHsm>(AbcState::E, this, &ABCHsm::onE);
+
+    registerSubstateEntryPoint(AbcState::P4, AbcState::P1);
+    registerSubstateEntryPoint(AbcState::P4, AbcState::P2);
+
+    // region 1
+    registerSubstateEntryPoint(AbcState::P1, AbcState::P3);
+    registerSubstate(AbcState::P1, AbcState::C);
+    registerSubstateEntryPoint(AbcState::P3, AbcState::A);
+    registerSubstate(AbcState::P3, AbcState::B);
+    registerHistory(AbcState::P3, AbcState::H, HistoryType::DEEP);
+
+    // region 2
+    registerSubstateEntryPoint(AbcState::P2, AbcState::D);
+    registerSubstate(AbcState::P2, AbcState::E);
+
+    registerTransition(AbcState::F, AbcState::P4, AbcEvent::E1);
+    registerTransition(AbcState::A, AbcState::B, AbcEvent::E2);
+    registerTransition(AbcState::D, AbcState::E, AbcEvent::E4);
+    registerTransition(AbcState::P3, AbcState::C, AbcEvent::E3);  // "pause"
+    registerTransition(AbcState::C, AbcState::H, AbcEvent::E3);   // "resume"
+
+    initializeHsm();
+    ASSERT_TRUE(compareStateLists(getActiveStates(), {AbcState::F}));
+
+    // transitions into/out of multiple states are not completed synchronously: poll until configuration settles
+    auto waitForStates = [this](const std::list<hsmcpp::StateID_t>& expected) {
+        for (int i = 0; (i < 300) && (false == compareStateLists(getActiveStates(), expected)); ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        return compareStateLists(getActiveStates(), expected);
+    };
+
+    //-------------------------------------------
+    // ACTIONS
+    transition(AbcEvent::E1);
+    ASSERT_TRUE(waitForStates({AbcState::P4, AbcState::P1, AbcState::P3, AbcState::A, AbcState::P2, AbcState::D}));
+
+    transition(AbcEvent::E2);
+    ASSERT_TRUE(waitForStates({AbcState::P4, AbcState::P1, AbcState::P3, AbcState::B, AbcState::P2, AbcState::D}));
+
+    transition(AbcEvent::E4);
+    ASSERT_TRUE(waitForStates({AbcState::P4, AbcState::P1, AbcState::P3, AbcState::B, AbcState::P2, AbcState::E}));
+
+    // pause: leave P3 (history is stored)
+    transition(AbcEvent::E3);
+    ASSERT_TRUE(waitForStates({AbcState::P4, AbcState::P1, AbcState::C, AbcState::P2, AbcState::E}));
+
+    // resume: transition to history
+    transition(AbcEvent::E3);
+
+    //-------------------------------------------
+    // VALIDATION
+    ASSERT_TRUE(waitForStates({AbcState::P4, AbcState::P1, AbcState::P3, AbcState::B, AbcState::P2, AbcState::E}));
 }
 
 TEST_F(ABCHsm, DISABLED_history_parallel_deep) {

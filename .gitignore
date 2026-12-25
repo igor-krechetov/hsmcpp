@@ -1,4 +1,5 @@
 build
+build-matrix
 .vscode
 out
 gen
@@ -18,3 +19,4 @@ test.plantuml
 strictdoc_*
 .kiro
 .agents
+tests_result_*.svg

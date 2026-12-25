@@ -204,10 +204,17 @@ section "History States" {
   }
 
   System_Requirement SYS_HSM_027 {
-    summary     = "History Restoration Behavior"
+    summary     = "History Restoration Callbacks"
     description = "The hsmcpp system SHALL support execution of application-defined callbacks when a state is entered via history restoration."
     nature      = Nature.Functional
     rationale   = "Applications may need to perform initialization or resource acquisition that differs depending on whether a state is being entered fresh or restored from history."
+  }
+
+  System_Requirement SYS_HSM_078 {
+    summary     = "History Restoration Behavior"
+    description = "The hsmcpp system SHALL limit the effect of restoring a history state to the parent state that owns the history state. The active status of states outside that parent SHALL remain unchanged."
+    nature      = Nature.Functional
+    rationale   = "History records the configuration of a single composite state. A state machine can have other active states, such as parallel regions, that are independent of that composite, so restoring one composite's history must not change them."
   }
 
 }

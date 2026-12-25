@@ -7,7 +7,7 @@ import os
 
 class HsmcppConan(ConanFile):
     name = "hsmcpp"
-    version = "1.0.2"
+    version = "1.1.1"
     package_type = "library"
 
     description = "C++ library for hierarchical/finite state machines"
@@ -39,6 +39,8 @@ class HsmcppConan(ConanFile):
 
     exports_sources = (
         "CMakeLists.txt",
+        "version.in",
+        "LICENSE",
         "cmake/*",
         "include/*",
         "src/*",

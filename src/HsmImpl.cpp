@@ -1061,11 +1061,21 @@ HsmEventStatus HierarchicalStateMachine::Impl::doTransition(const PendingEventIn
     HsmEventStatus res = HsmEventStatus::DONE_FAILED;
     auto activeStatesSnapshot = mActiveStates;
     std::list<StateID_t> acceptedStates;  // list of states that accepted transitions
+    // Forced (history restoring) transitions are processed once. They must not be applied to every active state,
+    // otherwise states of unrelated parallel regions would be replaced.
+    const bool isForced = (TransitionBehavior::FORCED == event.transitionType) && (nullptr != event.forcedTransitionsInfo) &&
+                          (false == event.forcedTransitionsInfo->empty());
+    std::list<StateID_t> sourceStates = activeStatesSnapshot;
 
-    for (auto it = activeStatesSnapshot.rbegin(); it != activeStatesSnapshot.rend(); ++it) {
+    if (true == isForced) {
+        sourceStates = {event.forcedTransitionsInfo->front().fromState};
+    }
+
+    for (auto it = sourceStates.rbegin(); it != sourceStates.rend(); ++it) {
         // in case of parallel transitions some states might become inactive after handleSingleTransition()
         // example: [*B, *C] -> D
-        if (true == isStateActive(*it)) {
+        // NOTE: source state of a forced transition (history state) is not necessarily active anymore
+        if ((true == isForced) || (true == isStateActive(*it))) {
             // we don't need to process transitions for active states if their child already processed it
             bool childStateProcessed = false;
 
@@ -1142,7 +1152,10 @@ HsmEventStatus HierarchicalStateMachine::Impl::processExternalTransition(const P
     }
 
     if (true == onStateEntering(curTransition.destinationState, event.getArgs())) {
-        if (true == replaceActiveState(fromState, curTransition.destinationState)) {
+        // forced transitions (history restore) always start from the history state and must not affect other active states
+        const StateID_t sourceState = ((TransitionBehavior::FORCED == event.transitionType) ? curTransition.fromState : fromState);
+
+        if (true == replaceActiveState(sourceState, curTransition.destinationState)) {
             onStateChanged(curTransition.destinationState, event.getArgs());
         }
 

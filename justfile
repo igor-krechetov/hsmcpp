@@ -90,6 +90,14 @@ test: build
 test_all: (build "all_dispatchers")
     ctest --test-dir {{BUILD_DIR}} --output-on-failure
 
+# Heap usage benchmark of the library (STD dispatcher). Compares with tests/memory/baseline.txt.
+memory: build
+    {{BUILD_DIR}}/tests/memory/memory_benchmark --check tests/memory/baseline.txt
+
+# Re-measure and overwrite tests/memory/baseline.txt (review the diff before committing!)
+memory_update_baseline: build
+    {{BUILD_DIR}}/tests/memory/memory_benchmark --update tests/memory/baseline.txt
+
 list_tests:
     ctest --test-dir {{BUILD_DIR}} -N
 

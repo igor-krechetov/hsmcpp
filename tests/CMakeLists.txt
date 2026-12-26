@@ -113,20 +113,7 @@ if (HSMBUILD_DISPATCHER_STD)
     registerUnitTest(${TEST_BIN_STD})
 
     if (NOT WIN32)
-        # this tool uses Linux specific mallinfo() API and requires glib 2.33+
-        include (CheckSymbolExists)
-
-        CHECK_SYMBOL_EXISTS(mallinfo2 malloc.h MALLINFO2_EXISTS)
-
-        if (MALLINFO2_EXISTS)
-            add_executable(test_memory_footprint test_memory_footprint.cpp)
-            target_compile_definitions(test_memory_footprint PUBLIC -DTEST_HSM_STD)
-            target_include_directories(test_memory_footprint PRIVATE ${HSMCPP_STD_INCLUDE})
-            target_link_libraries(test_memory_footprint PRIVATE ${HSMCPP_STD_LIB})
-            target_compile_options(test_memory_footprint PRIVATE ${HSMCPP_STD_CXX_FLAGS})
-        else()
-            message("[SKIP] test_memory_footprint: mallinfo2 symbol not found (check glib version; version 2.33 or newer is required)")
-        endif()
+        add_subdirectory(memory)
     endif()
 endif()
 

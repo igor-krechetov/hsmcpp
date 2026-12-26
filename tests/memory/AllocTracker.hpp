@@ -16,6 +16,7 @@ struct Snapshot {
     long long peakBytes;  // max liveBytes since last resetPeak()
     long long allocs;     // number of allocations since process start
     long long frees;      // number of deallocations since process start
+    long long totalBytes; // sum of all requested bytes since process start (never decreases)
 };
 
 Snapshot snapshot();

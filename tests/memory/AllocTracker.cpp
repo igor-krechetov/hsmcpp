@@ -17,6 +17,7 @@ std::atomic<long long> gLive{0};
 std::atomic<long long> gPeak{0};
 std::atomic<long long> gAllocs{0};
 std::atomic<long long> gFrees{0};
+std::atomic<long long> gTotal{0};
 
 void onAlloc(const std::size_t size) {
     const long long live = gLive.fetch_add(static_cast<long long>(size), std::memory_order_relaxed) + static_cast<long long>(size);
@@ -26,6 +27,7 @@ void onAlloc(const std::size_t size) {
     }
 
     gAllocs.fetch_add(1, std::memory_order_relaxed);
+    gTotal.fetch_add(static_cast<long long>(size), std::memory_order_relaxed);
 }
 
 void onFree(const std::size_t size) {
@@ -85,7 +87,7 @@ void trackedAlignedFree(void* ptr, const std::size_t align) {
 namespace alloctracker {
 
 Snapshot snapshot() {
-    return {gLive.load(), gPeak.load(), gAllocs.load(), gFrees.load()};
+    return {gLive.load(), gPeak.load(), gAllocs.load(), gFrees.load(), gTotal.load()};
 }
 
 void resetPeak() {

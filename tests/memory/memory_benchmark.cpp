@@ -259,6 +259,193 @@ long long slackFor(const std::string& key, const long long defaultSlack) {
     return isPeak ? std::max<long long>(defaultSlack, 512) : defaultSlack;
 }
 
+// ----------------------------------------------------------------------------------------------
+// Per-operation cost (informational, not gated). Each operation is repeated and averaged.
+
+struct OpCost {
+    long long allocs = 0;     // allocations per operation
+    long long bytes = 0;      // requested bytes per operation (sum of all allocations, incl. temporary ones)
+    long long net = 0;        // live bytes change per operation (retained)
+    long long peak = 0;       // max live bytes above the starting level
+};
+
+OpCost measureOp(const std::function<void()>& op, const int reps = 20) {
+    OpCost c;
+    long long allocs = 0, bytes = 0, net = 0;
+
+    for (int i = 0; i < reps; ++i) {
+        alloctracker::settle();
+        alloctracker::resetPeak();
+        const Snapshot a = alloctracker::snapshot();
+
+        op();
+        alloctracker::settle();
+        const Snapshot b = alloctracker::snapshot();
+
+        allocs += b.allocs - a.allocs;
+        bytes += b.totalBytes - a.totalBytes;
+        net += b.liveBytes - a.liveBytes;
+        c.peak = std::max(c.peak, b.peakBytes - a.liveBytes);
+    }
+    c.allocs = allocs / reps;
+    c.bytes = bytes / reps;
+    c.net = net / reps;
+    return c;
+}
+
+void printOp(const char* name, const OpCost& c) {
+    std::printf("  %-52s allocs=%-4lld requested=%-6lld B  retained=%-4lld B  peak=%-6lld B\n", name, c.allocs, c.bytes, c.net, c.peak);
+}
+
+void printOperationCosts() {
+    enum : StateID_t { A = 0, B, P, C1, C2, X, Q, R };
+    enum : EventID_t { E_AB = 0, E_BA, E_A_P, E_P_A, E_P_X, E_A_Q, E_Q_A, E_P_R };
+
+    std::printf("\n== operation cost (steady state, average of 20 runs; STD dispatcher thread included) ==\n");
+
+    auto dispatcher = HsmEventDispatcherSTD::create();
+    auto hsm = std::make_shared<HierarchicalStateMachine>(A);
+
+    hsm->registerState(A);
+    hsm->registerState(B);
+    hsm->registerState(P);
+    hsm->registerState(C1);
+    hsm->registerState(C2);
+    // X always rejects entry -> any transition into it is cancelled
+    hsm->registerState(X, nullptr, [](const VariantVector_t&) { return false; });
+    hsm->registerState(Q);
+    hsm->registerState(R, nullptr, [](const VariantVector_t&) { return false; });
+    hsm->registerSubstateEntryPoint(P, C1);
+    hsm->registerSubstate(P, C2);
+    hsm->registerSubstateEntryPoint(Q, R);
+
+    hsm->registerTransition(A, B, E_AB);
+    hsm->registerTransition(B, A, E_BA);
+    hsm->registerTransition(A, P, E_A_P);
+    hsm->registerTransition(P, A, E_P_A);
+    hsm->registerTransition(P, X, E_P_X);
+    hsm->registerTransition(A, Q, E_A_Q);
+    hsm->registerTransition(P, R, E_P_R);
+
+    if (!hsm->initialize(dispatcher)) {
+        std::exit(2);
+    }
+    alloctracker::settle();
+
+    // warm-up so one-time allocations do not skew the first measurement
+    for (int i = 0; i < 5; ++i) {
+        transitionOrDie(*hsm, E_AB);
+        transitionOrDie(*hsm, E_BA);
+        transitionOrDie(*hsm, E_A_P);
+        transitionOrDie(*hsm, E_P_A);
+    }
+
+    // measured operations come in pairs; the reverse half is only there to restore the starting state (measured too)
+    OpCost simple, back, into, outOf;
+    auto pairMeasure = [&](const EventID_t fwd, const EventID_t rev, OpCost& cf, OpCost& cr) {
+        constexpr int REPS = 20;
+        OpCost f, r;
+        long long fa = 0, fb = 0, fn = 0, ra = 0, rb = 0, rn = 0;
+
+        for (int i = 0; i < REPS; ++i) {
+            alloctracker::settle();
+            alloctracker::resetPeak();
+            const Snapshot a = alloctracker::snapshot();
+
+            transitionOrDie(*hsm, fwd);
+            alloctracker::settle();
+            const Snapshot b = alloctracker::snapshot();
+
+            alloctracker::resetPeak();
+            transitionOrDie(*hsm, rev);
+            alloctracker::settle();
+            const Snapshot c = alloctracker::snapshot();
+
+            fa += b.allocs - a.allocs;
+            fb += b.totalBytes - a.totalBytes;
+            fn += b.liveBytes - a.liveBytes;
+            f.peak = std::max(f.peak, b.peakBytes - a.liveBytes);
+            ra += c.allocs - b.allocs;
+            rb += c.totalBytes - b.totalBytes;
+            rn += c.liveBytes - b.liveBytes;
+            r.peak = std::max(r.peak, c.peakBytes - b.liveBytes);
+        }
+        cf = {fa / REPS, fb / REPS, fn / REPS, f.peak};
+        cr = {ra / REPS, rb / REPS, rn / REPS, r.peak};
+    };
+
+    pairMeasure(E_AB, E_BA, simple, back);
+    printOp("simple transition        A -> B", simple);
+    printOp("simple transition        B -> A", back);
+
+    pairMeasure(E_A_P, E_P_A, into, outOf);
+    printOp("into composite           A -> P (enters substate C1)", into);
+    printOp("out of composite         P/C1 -> A", outOf);
+
+    // cancelled transitions: state must stay unchanged, so the same call can be repeated
+    transitionOrDie(*hsm, E_A_P);
+    OpCost cancelFrom = measureOp([&]() { (void)hsm->transitionSync(E_P_X, SYNC_TIMEOUT_MS); });
+    printOp("cancelled, from composite  P/C1 -> X (X rejects entry)", cancelFrom);
+    OpCost cancelInto = measureOp([&]() { (void)hsm->transitionSync(E_P_R, SYNC_TIMEOUT_MS); });
+    printOp("cancelled, from composite  P/C1 -> R (R rejects entry)", cancelInto);
+    std::printf("  (after cancellations C1 still active: %s)\n", hsm->isStateActive(C1) ? "yes" : "NO");
+    transitionOrDie(*hsm, E_P_A);
+
+    OpCost cancelIntoComposite;
+    // Q is a composite whose only entry point (R) rejects entry: transition A -> Q is cancelled
+    cancelIntoComposite = measureOp([&]() { (void)hsm->transitionSync(E_A_Q, SYNC_TIMEOUT_MS); });
+    printOp("cancelled, into composite  A -> Q (entry child rejects)", cancelIntoComposite);
+
+    hsm.reset();
+    dispatcher.reset();
+}
+
+void printSizeTable() {
+    std::printf("\n== HSM size table (flat machine, N states, 2N transitions: ring forward + backward) ==\n");
+
+    for (const bool callbacks : {false, true}) {
+        std::printf("\n-- %s --\n", callbacks ? "with 3 state callbacks + 1 transition callback per state (32 B captures)" : "no callbacks");
+        std::printf("  %6s %6s | %9s %8s %9s | %9s %9s | %10s\n", "states", "trans", "reg_bytes", "allocs", "init_B", "total_B", "peak_B", "B/state");
+
+        for (const int n : {3, 10, 50, 100}) {
+            Scenario sc{"size", {n, n}, nullptr, execOne};
+
+            sc.setup = [callbacks](HierarchicalStateMachine& h, int cnt) {
+                const HeavyCapture hc;
+
+                for (int i = 0; i < cnt; ++i) {
+                    if (callbacks) {
+                        h.registerState(
+                            i,
+                            [hc](const VariantVector_t&) { (void)hc.a; },
+                            [hc](const VariantVector_t&) { return hc.b > 0; },
+                            [hc]() { return hc.c > 0; });
+                    } else {
+                        h.registerState(i);
+                    }
+                }
+                for (int i = 0; i < cnt; ++i) {
+                    const StateID_t next = (i + 1) % cnt;
+
+                    if (callbacks) {
+                        h.registerTransition(i, next, 0, [hc](const VariantVector_t&) { (void)hc.d; });
+                        h.registerTransition(next, i, 1, [hc](const VariantVector_t&) { (void)hc.d; });
+                    } else {
+                        h.registerTransition(i, next, 0);
+                        h.registerTransition(next, i, 1);
+                    }
+                }
+            };
+
+            const Metrics m = runOnce(sc, n);
+
+            std::printf("  %6d %6d | %9lld %8lld %9lld | %9lld %9lld | %10lld\n",
+                        n, 2 * n, m.at("reg_bytes"), m.at("reg_allocs"), m.at("init_bytes"), m.at("total_bytes"), m.at("peak_bytes"), m.at("total_bytes") / n);
+        }
+    }
+    std::printf("\n  fixed cost: dispatcher 728 B + empty HSM 1104 B (see per-scenario output above); total_B includes them (hence the high B/state for tiny machines).\n");
+}
+
 }  // namespace
 
 int main(const int argc, const char** argv) {
@@ -332,6 +519,9 @@ int main(const int argc, const char** argv) {
             results[sc.name + ".per_unit." + key] = static_cast<long long>(slope * 10.0 + (slope >= 0 ? 0.5 : -0.5));  // tenths of byte
         }
     }
+
+    printOperationCosts();
+    printSizeTable();
 
     if (!updateFile.empty()) {
         std::ofstream f(updateFile);

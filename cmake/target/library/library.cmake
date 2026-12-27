@@ -11,7 +11,9 @@ foreach(ITEM ${LIBRARY_HEADERS})
     get_filename_component(ITEM_PATH ${ITEM} DIRECTORY)
     get_filename_component(ITEM_NAME ${ITEM} NAME)
     file(RELATIVE_PATH ITEM_PATH_RELATIVE "${HSM_INCLUDES_ROOT}" "${ITEM_PATH}")
-    if (ITEM_PATH_RELATIVE MATCHES "^\\.\\.")
+    # Headers outside of the include tree (e.g. the generated version.hpp) go to the root. On Windows
+    # file(RELATIVE_PATH) returns an absolute path when the paths are on different drives.
+    if (ITEM_PATH_RELATIVE MATCHES "^\\.\\." OR IS_ABSOLUTE "${ITEM_PATH_RELATIVE}")
         set(ITEM_PATH_RELATIVE "")
     endif()
 

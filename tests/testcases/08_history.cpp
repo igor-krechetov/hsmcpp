@@ -511,3 +511,118 @@ TEST_F(ABCHsm, history_deep_keeps_other_parallel_regions) {
 TEST_F(ABCHsm, DISABLED_history_parallel_deep) {
     // TODO: implement
 }
+
+TEST_F(ABCHsm, history_default_target_entry_cancel_restores_source) {
+    // https://github.com/igor-krechetov/hsmcpp/issues/43
+    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_135,HSMCPP.SWR_HSM_160");
+    TEST_DESCRIPTION(
+        "if the default history target cancels entry, the transition into history is cancelled and the source "
+        "state is restored");
+    /*
+    @startuml
+    left to right direction
+    title history_default_target_entry_cancel_restores_source
+
+    state F #LightGreen
+    [*] --> F
+    F -[#green,bold]-> P1[H] : E1
+    state P1 {
+        state B #red
+        note right of B : onEntering() returns false
+        [*] --> A
+        [H] --> B : default
+    }
+    @enduml
+    */
+    // *F -> H of P1 { *A, B(cancels), H[default=B] }
+
+    //-------------------------------------------
+    // PRECONDITIONS
+    setInitialState(AbcState::F);
+
+    registerState(AbcState::F);
+    registerState(AbcState::P1);
+    registerState(AbcState::A);
+    registerState(AbcState::B, nullptr, [](const VariantVector_t&) { return false; });
+
+    registerSubstateEntryPoint(AbcState::P1, AbcState::A);
+    registerSubstate(AbcState::P1, AbcState::B);
+    registerHistory(AbcState::P1, AbcState::H, HistoryType::SHALLOW, AbcState::B);
+    registerTransition(AbcState::F, AbcState::H, AbcEvent::E1);
+
+    initializeHsm();
+    ASSERT_TRUE(compareStateLists(getActiveStates(), {AbcState::F}));
+
+    //-------------------------------------------
+    // ACTIONS
+    EXPECT_FALSE(transitionSync(AbcEvent::E1, TIMEOUT_SYNC_TRANSITION));
+
+    //-------------------------------------------
+    // VALIDATION
+    EXPECT_TRUE(compareStateLists(getActiveStates(), {AbcState::F}));
+}
+
+TEST_F(ABCHsm, history_restore_entry_cancel_restores_source) {
+    // https://github.com/igor-krechetov/hsmcpp/issues/43
+    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_135,HSMCPP.SWR_HSM_160");
+    TEST_DESCRIPTION("if restoring a recorded history state is cancelled, the source state is restored");
+    /*
+    @startuml
+    left to right direction
+    title history_restore_entry_cancel_restores_source
+
+    [*] --> F
+    F --> P1 : E1
+    state P1 {
+        state B #red
+        note right of B : onEntering() returns false\n(on history restore)
+        [*] --> A
+        A --> B : E1
+    }
+    state C #LightGreen
+    P1 --> C : E2
+    C -[#green,bold]-> P1[H] : E3
+    @enduml
+    */
+    // F -> P1 { *A, B, H[memory=B] } -> *C -> H ; B refuses entry on restore
+
+    //-------------------------------------------
+    // PRECONDITIONS
+    bool allowB = true;
+
+    setInitialState(AbcState::F);
+
+    registerState(AbcState::F);
+    registerState(AbcState::A);
+    registerState(AbcState::B, nullptr, [&](const VariantVector_t&) { return allowB; });
+    registerState(AbcState::C);
+
+    registerSubstateEntryPoint(AbcState::P1, AbcState::A);
+    registerSubstate(AbcState::P1, AbcState::B);
+    registerHistory(AbcState::P1, AbcState::H);
+    registerTransition(AbcState::F, AbcState::P1, AbcEvent::E1);
+    registerTransition(AbcState::A, AbcState::B, AbcEvent::E1);
+    registerTransition(AbcState::P1, AbcState::C, AbcEvent::E2);
+    registerTransition(AbcState::C, AbcState::H, AbcEvent::E3);
+
+    initializeHsm();
+    ASSERT_TRUE(transitionSync(AbcEvent::E1, TIMEOUT_SYNC_TRANSITION));
+    ASSERT_TRUE(transitionSync(AbcEvent::E1, TIMEOUT_SYNC_TRANSITION));
+    ASSERT_TRUE(compareStateLists(getActiveStates(), {AbcState::P1, AbcState::B}));
+    ASSERT_TRUE(transitionSync(AbcEvent::E2, TIMEOUT_SYNC_TRANSITION));
+    ASSERT_TRUE(compareStateLists(getActiveStates(), {AbcState::C}));
+
+    //-------------------------------------------
+    // ACTIONS
+    allowB = false;
+    EXPECT_FALSE(transitionSync(AbcEvent::E3, TIMEOUT_SYNC_TRANSITION));
+
+    //-------------------------------------------
+    // VALIDATION
+    EXPECT_TRUE(compareStateLists(getActiveStates(), {AbcState::C}));
+
+    // recorded history must survive the cancelled restoration
+    allowB = true;
+    EXPECT_TRUE(transitionSync(AbcEvent::E3, TIMEOUT_SYNC_TRANSITION));
+    EXPECT_TRUE(compareStateLists(getActiveStates(), {AbcState::P1, AbcState::B}));
+}

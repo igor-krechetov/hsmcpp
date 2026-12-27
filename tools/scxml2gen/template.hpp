@@ -31,7 +31,10 @@ class @CLASS_NAME@: public hsmcpp::HierarchicalStateMachine {
     using @CLASS_NAME@StateChangedCallbackPtr_t         = void (@CLASS_NAME@::*)(const hsmcpp::VariantVector_t&);
     using @CLASS_NAME@StateEnterCallbackPtr_t           = bool (@CLASS_NAME@::*)(const hsmcpp::VariantVector_t&);
     using @CLASS_NAME@StateExitCallbackPtr_t            = bool (@CLASS_NAME@::*)();
-    using @CLASS_NAME@TransitionFailedCallbackPtr_t     = void (@CLASS_NAME@::*)(const hsmcpp::EventID_t, const hsmcpp::VariantVector_t&);
+    using @CLASS_NAME@TransitionFailedCallbackPtr_t     = void (@CLASS_NAME@::*)(const std::list<hsmcpp::StateID_t>&,
+                                                                                 const hsmcpp::EventID_t,
+                                                                                 const hsmcpp::VariantVector_t&,
+                                                                                 const hsmcpp::TransitionFailureReason);
 
 public:
     @CLASS_NAME@();
@@ -64,7 +67,8 @@ protected:
     // NOTE: override this method in child class if needed
     virtual void onTransitionFailed(const std::list<hsmcpp::StateID_t>& activeStates,
                                     const hsmcpp::EventID_t event,
-                                    const hsmcpp::VariantVector_t& args);
+                                    const hsmcpp::VariantVector_t& args,
+                                    const hsmcpp::TransitionFailureReason reason);
 
     @HSM_TRANSITION_ACTIONS@
 

@@ -105,6 +105,7 @@ TEST_F(TrafficLightHsm, transition_failed_notification) {
     EXPECT_TRUE(compareStateLists(getActiveStates(), {prevState}));
     EXPECT_EQ(mFailedTransitionCounter, 1);
     EXPECT_EQ(mLastFailedTransition, TrafficLightEvent::NEXT_STATE);
+    EXPECT_EQ(mLastFailedTransitionReason, hsmcpp::TransitionFailureReason::NO_TRANSITION);
 
     ASSERT_EQ(mLastFailedTransitionArgs.size(), 1);
     EXPECT_TRUE(mLastFailedTransitionArgs[0].isNumeric());
@@ -133,11 +134,12 @@ TEST_F(TrafficLightHsm, transition_non_existent) {
 
     EXPECT_EQ(mFailedTransitionCounter, 1);
     EXPECT_EQ(mLastFailedTransition, TrafficLightEvent::NEXT_STATE);
+    EXPECT_EQ(mLastFailedTransitionReason, hsmcpp::TransitionFailureReason::NO_TRANSITION);
     EXPECT_TRUE(mLastFailedTransitionArgs.empty());
 }
 
 TEST_F(TrafficLightHsm, transition_cancel_on_exit) {
-    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_055");
+    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_055,HSMCPP.SWR_HSM_049");
     TEST_DESCRIPTION("It should be possible to cancel transition if OnExit handler returns FALSE");
 
     //-------------------------------------------
@@ -165,11 +167,12 @@ TEST_F(TrafficLightHsm, transition_cancel_on_exit) {
 
     EXPECT_EQ(mFailedTransitionCounter, 1);
     EXPECT_EQ(mLastFailedTransition, TrafficLightEvent::TURN_ON);
+    EXPECT_EQ(mLastFailedTransitionReason, hsmcpp::TransitionFailureReason::CANCELED_BY_EXIT);
     EXPECT_TRUE(mLastFailedTransitionArgs.empty());
 }
 
 TEST_F(TrafficLightHsm, transition_cancel_on_enter) {
-    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_056");
+    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_056,HSMCPP.SWR_HSM_049");
     TEST_DESCRIPTION("It should be possible to cancel transition if onEnter handler returns FALSE");
 
     //-------------------------------------------
@@ -201,6 +204,7 @@ TEST_F(TrafficLightHsm, transition_cancel_on_enter) {
 
     EXPECT_EQ(mFailedTransitionCounter, 1);
     EXPECT_EQ(mLastFailedTransition, TrafficLightEvent::TURN_ON);
+    EXPECT_EQ(mLastFailedTransitionReason, hsmcpp::TransitionFailureReason::CANCELED_BY_ENTRY);
     EXPECT_TRUE(mLastFailedTransitionArgs.empty());
 }
 
@@ -459,7 +463,7 @@ TEST_F(TrafficLightHsm, transition_conditional_simple_true) {
 }
 
 TEST_F(TrafficLightHsm, transition_conditional_simple_false) {
-    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_041");
+    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_041,HSMCPP.SWR_HSM_049");
     TEST_DESCRIPTION("checks a simple conditional transition (condition not satisfied)");
 
     //-------------------------------------------
@@ -495,12 +499,13 @@ TEST_F(TrafficLightHsm, transition_conditional_simple_false) {
 
     EXPECT_EQ(mFailedTransitionCounter, 3);
     EXPECT_EQ(mLastFailedTransition, TrafficLightEvent::TURN_ON);
+    EXPECT_EQ(mLastFailedTransitionReason, hsmcpp::TransitionFailureReason::CONDITION_FAILED);
     ASSERT_EQ(mLastFailedTransitionArgs.size(), 1);
     EXPECT_EQ(mLastFailedTransitionArgs[0].toString(), "turn off");
 }
 
 TEST_F(TrafficLightHsm, transition_conditional_multiple) {
-    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_041,HSMCPP.SWR_HSM_045");
+    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_041,HSMCPP.SWR_HSM_045,HSMCPP.SWR_HSM_049");
     TEST_DESCRIPTION(
         "checks a conditional transition when same event is used for two different transitions from the same state");
 
@@ -545,6 +550,7 @@ TEST_F(TrafficLightHsm, transition_conditional_multiple) {
 
     EXPECT_EQ(mFailedTransitionCounter, 3);
     EXPECT_EQ(mLastFailedTransition, TrafficLightEvent::TURN_ON);
+    EXPECT_EQ(mLastFailedTransitionReason, hsmcpp::TransitionFailureReason::NO_TRANSITION);
     ASSERT_EQ(mLastFailedTransitionArgs.size(), 1);
     EXPECT_EQ(mLastFailedTransitionArgs[0].toString(), "turn off");
 }

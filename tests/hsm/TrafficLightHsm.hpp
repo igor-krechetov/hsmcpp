@@ -56,7 +56,8 @@ public:
 
     void onTransitionFailed(const std::list<hsmcpp::StateID_t>& activeStates,
                             const hsmcpp::EventID_t event,
-                            const VariantVector_t& args);
+                            const VariantVector_t& args,
+                            const hsmcpp::TransitionFailureReason reason);
 
 protected:
     void SetUp() override;
@@ -66,6 +67,7 @@ public:
     int mFailedTransitionCounter = 0;
     hsmcpp::EventID_t mLastFailedTransition;
     VariantVector_t mLastFailedTransitionArgs;
+    hsmcpp::TransitionFailureReason mLastFailedTransitionReason = hsmcpp::TransitionFailureReason::NO_TRANSITION;
 };
 
 #endif  // HSMCPP_TESTS_HSM_TRAFFICLIGHTHSM_HPP

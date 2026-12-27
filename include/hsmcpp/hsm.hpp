@@ -862,8 +862,12 @@ template <class HsmHandlerClass>
 void HierarchicalStateMachine::registerFailedTransitionCallback(HsmHandlerClass* handler,
                                                                 HsmTransitionFailedCallbackPtr_t(HsmHandlerClass,
                                                                                                  onFailedTransition)) {
-    registerFailedTransitionCallback(
-        std::bind(onFailedTransition, handler, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3));
+    registerFailedTransitionCallback(std::bind(onFailedTransition,
+                                               handler,
+                                               std::placeholders::_1,
+                                               std::placeholders::_2,
+                                               std::placeholders::_3,
+                                               std::placeholders::_4));
 }
 
 template <class HsmHandlerClass>

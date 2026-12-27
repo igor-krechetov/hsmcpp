@@ -84,14 +84,33 @@ using HsmStateEnterCallback_t = std::function<bool(const VariantVector_t&)>;
  */
 using HsmStateExitCallback_t = std::function<bool(void)>;
 /**
+ * @enum TransitionFailureReason
+ * @brief Reason why an event was not processed successfully (see @rstref{features-advanced-cancellation} for details).
+ *
+ * @details When several transitions triggered by the same event failed for different reasons, the reason with the
+ * highest priority is reported. Priority (highest first): CANCELED_BY_EXIT, CANCELED_BY_ENTRY, CONDITION_FAILED,
+ * NO_TRANSITION.
+ *
+ * @requirement HSMCPP.SWR_HSM_049
+ */
+enum class TransitionFailureReason {
+    NO_TRANSITION,      ///< no transition is registered for the event in any of the active states
+    CONDITION_FAILED,   ///< transitions are registered for the event, but all their conditions are false
+    CANCELED_BY_ENTRY,  ///< at least one transition was cancelled by an entering callback
+    CANCELED_BY_EXIT    ///< at least one transition was cancelled by an exiting callback
+};
+
+/**
  * Function type for HierarchicalStateMachine failed transition callbacks. Callback is called whenever HSM failed to process new
  * event (due to no registered transition, failed conditions or transition being canceled by a enter/exit callback).
  *
- * @param std::list<StateID_t> list of active states which didn't have a matching transition
+ * @param std::list<StateID_t> list of active states before the event was processed
  * @param EventID_t id of the event which was not processed
  * @param VariantVector_t \c args value provided in HierarchicalStateMachine::transition() or similar API
+ * @param TransitionFailureReason reason of the failure
  */
-using HsmTransitionFailedCallback_t = std::function<void(const std::list<StateID_t>&, const EventID_t, const VariantVector_t&)>;
+using HsmTransitionFailedCallback_t =
+    std::function<void(const std::list<StateID_t>&, const EventID_t, const VariantVector_t&, const TransitionFailureReason)>;
 
 // cppcheck-suppress misra-c2012-20.7 ; enclosing input expressions in parentheses is not needed (and will not compile)
 #define HsmTransitionCallbackPtr_t(_class, _func) void (_class::*_func)(const VariantVector_t&)
@@ -105,7 +124,7 @@ using HsmTransitionFailedCallback_t = std::function<void(const std::list<StateID
 #define HsmStateExitCallbackPtr_t(_class, _func) bool (_class::*_func)()
 // cppcheck-suppress misra-c2012-20.7
 #define HsmTransitionFailedCallbackPtr_t(_class, _func) \
-  void (_class::*_func)(const std::list<StateID_t>&, const EventID_t, const VariantVector_t&)
+  void (_class::*_func)(const std::list<StateID_t>&, const EventID_t, const VariantVector_t&, const TransitionFailureReason)
 
 /**
  * @enum HistoryType

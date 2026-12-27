@@ -1,5 +1,9 @@
 // Copyright (C) 2021 Ihor Krechetov
 // Distributed under MIT license. See file LICENSE for details
+#include <chrono>
+#include <list>
+#include <thread>
+
 #include "hsm/ABCHsm.hpp"
 #include "hsm/TrafficLightHsm.hpp"
 
@@ -407,12 +411,14 @@ TEST_F(ABCHsm, substate_exit_single) {
     left to right direction
     title substate_exit_single
 
+    state A #LightGreen
     A  --> P1: E1
     state P1 {
+        state C #orange
         [*] --> B
-        B --> C #orange : E2
+        B --> C : E2
     }
-    P1 -[#green,bold]-> A #LightGreen : E3
+    P1 -[#green,bold]-> A : E3
     @enduml
     */
 
@@ -651,4 +657,347 @@ TEST_F(ABCHsm, substate_parent_as_initial) {
     //-------------------------------------------
     // VALIDATION
     ASSERT_TRUE(compareStateLists(getActiveStates(), {AbcState::P1, AbcState::P2, AbcState::B}));
+}
+
+TEST_F(ABCHsm, substate_entrypoint_entry_cancel_restores_source) {
+    // https://github.com/igor-krechetov/hsmcpp/issues/43
+    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_056,HSMCPP.SWR_HSM_160");
+    TEST_DESCRIPTION(
+        "if the entry callback of the entry-point substate cancels the transition, the whole transition is cancelled "
+        "and the source state is restored (parent must not stay active without a leaf)");
+    /*
+    @startuml
+    left to right direction
+    title substate_entrypoint_entry_cancel_restores_source
+
+    state F #LightGreen
+    [*] --> F
+    F -[#green,bold]-> P1 : E1
+    state P1 {
+        state A #red
+        note right of A : onEntering() returns false
+        [*] --> A
+        state B
+    }
+    @enduml
+    */
+    // *F -> P1 { *A(cancels), B }
+
+    //-------------------------------------------
+    // PRECONDITIONS
+    int enterF = 0;
+    int enterA = 0;
+
+    setInitialState(AbcState::F);
+
+    registerState(AbcState::F, nullptr, [&](const VariantVector_t&) {
+        ++enterF;
+        return true;
+    });
+    registerState(AbcState::P1);
+    registerState(AbcState::A, nullptr, [&](const VariantVector_t&) {
+        ++enterA;
+        return false;
+    });
+    registerState(AbcState::B);
+
+    registerSubstateEntryPoint(AbcState::P1, AbcState::A);
+    registerSubstate(AbcState::P1, AbcState::B);
+    registerTransition(AbcState::F, AbcState::P1, AbcEvent::E1);
+
+    initializeHsm();
+    ASSERT_TRUE(compareStateLists(getActiveStates(), {AbcState::F}));
+    ASSERT_EQ(enterF, 1);
+
+    //-------------------------------------------
+    // ACTIONS
+    EXPECT_FALSE(transitionSync(AbcEvent::E1, TIMEOUT_SYNC_TRANSITION));
+
+    //-------------------------------------------
+    // VALIDATION
+    EXPECT_TRUE(compareStateLists(getActiveStates(), {AbcState::F}));
+    EXPECT_EQ(enterA, 1);
+    EXPECT_EQ(enterF, 2);  // source is restored by re-entering it
+}
+
+TEST_F(ABCHsm, substate_nested_entrypoint_entry_cancel_restores_source) {
+    // https://github.com/igor-krechetov/hsmcpp/issues/43
+    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_056,HSMCPP.SWR_HSM_160");
+    TEST_DESCRIPTION("cancellation by a leaf of a multi-level composite must unwind every entered ancestor");
+    /*
+    @startuml
+    left to right direction
+    title substate_nested_entrypoint_entry_cancel_restores_source
+
+    state F #LightGreen
+    [*] --> F
+    F -[#green,bold]-> P1 : E1
+    state P1 {
+        [*] --> P3
+        state P3 {
+            state A #red
+            note right of A : onEntering() returns false
+            [*] --> A
+            state B
+        }
+        state C
+    }
+    @enduml
+    */
+    // *F -> P1 { *P3 { *A(cancels), B }, C }
+
+    //-------------------------------------------
+    // PRECONDITIONS
+    setInitialState(AbcState::F);
+
+    registerState(AbcState::F);
+    registerState(AbcState::P1);
+    registerState(AbcState::P3);
+    registerState(AbcState::A, nullptr, [](const VariantVector_t&) { return false; });
+    registerState(AbcState::B);
+    registerState(AbcState::C);
+
+    registerSubstateEntryPoint(AbcState::P1, AbcState::P3);
+    registerSubstate(AbcState::P1, AbcState::C);
+    registerSubstateEntryPoint(AbcState::P3, AbcState::A);
+    registerSubstate(AbcState::P3, AbcState::B);
+    registerTransition(AbcState::F, AbcState::P1, AbcEvent::E1);
+
+    initializeHsm();
+    ASSERT_TRUE(compareStateLists(getActiveStates(), {AbcState::F}));
+
+    //-------------------------------------------
+    // ACTIONS
+    EXPECT_FALSE(transitionSync(AbcEvent::E1, TIMEOUT_SYNC_TRANSITION));
+
+    //-------------------------------------------
+    // VALIDATION
+    EXPECT_TRUE(compareStateLists(getActiveStates(), {AbcState::F}));
+}
+
+TEST_F(ABCHsm, substate_parallel_entrypoints_entry_cancel_restores_source) {
+    // https://github.com/igor-krechetov/hsmcpp/issues/43
+    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_056,HSMCPP.SWR_HSM_160");
+    TEST_DESCRIPTION("if one of several parallel entry points cancels, the other regions must be rolled back too");
+    /*
+    @startuml
+    left to right direction
+    title substate_parallel_entrypoints_entry_cancel_restores_source
+
+    state F #LightGreen
+    [*] --> F
+    F -[#green,bold]-> P4 : E1
+    state P4 {
+        state P1 {
+            [*] --> A
+        }
+        --
+        state P2 {
+            state D #red
+            note right of D : onEntering() returns false
+            [*] --> D
+        }
+    }
+    @enduml
+    */
+    // *F -> P4 { *P1 { *A }  ||  *P2 { *D(cancels) } }
+
+    //-------------------------------------------
+    // PRECONDITIONS
+    setInitialState(AbcState::F);
+
+    registerState(AbcState::F);
+    registerState(AbcState::A);
+    registerState(AbcState::D, nullptr, [](const VariantVector_t&) { return false; });
+
+    registerSubstateEntryPoint(AbcState::P4, AbcState::P1);
+    registerSubstateEntryPoint(AbcState::P4, AbcState::P2);
+    registerSubstateEntryPoint(AbcState::P1, AbcState::A);
+    registerSubstateEntryPoint(AbcState::P2, AbcState::D);
+    registerTransition(AbcState::F, AbcState::P4, AbcEvent::E1);
+
+    initializeHsm();
+    ASSERT_TRUE(compareStateLists(getActiveStates(), {AbcState::F}));
+
+    //-------------------------------------------
+    // ACTIONS
+    EXPECT_FALSE(transitionSync(AbcEvent::E1, TIMEOUT_SYNC_TRANSITION));
+
+    //-------------------------------------------
+    // VALIDATION
+    EXPECT_TRUE(compareStateLists(getActiveStates(), {AbcState::F}));
+}
+
+namespace {
+struct MultilevelCancelCounters {
+    int enterA = 0;
+    int exitA = 0;
+    int enterB = 0;
+    int enterC = 0;
+    int exitC = 0;
+    int exitP1 = 0;
+    int exitP2 = 0;
+};
+
+// A -E1-> P1 { *P2 { *B(cancels) }  ||  *C }
+void registerMultilevelCancelModel(ABCHsm& hsm, MultilevelCancelCounters& cnt, const bool regionP2First) {
+    hsm.setInitialState(AbcState::A);
+
+    hsm.registerState(
+        AbcState::A,
+        nullptr,
+        [&cnt](const VariantVector_t&) {
+            ++cnt.enterA;
+            return true;
+        },
+        [&cnt]() {
+            ++cnt.exitA;
+            return true;
+        });
+    hsm.registerState(AbcState::P1, nullptr, nullptr, [&cnt]() {
+        ++cnt.exitP1;
+        return true;
+    });
+    hsm.registerState(AbcState::P2, nullptr, nullptr, [&cnt]() {
+        ++cnt.exitP2;
+        return true;
+    });
+    hsm.registerState(AbcState::B, nullptr, [&cnt](const VariantVector_t&) {
+        ++cnt.enterB;
+        return false;
+    });
+    hsm.registerState(
+        AbcState::C,
+        nullptr,
+        [&cnt](const VariantVector_t&) {
+            ++cnt.enterC;
+            return true;
+        },
+        [&cnt]() {
+            ++cnt.exitC;
+            return true;
+        });
+
+    if (true == regionP2First) {
+        hsm.registerSubstateEntryPoint(AbcState::P1, AbcState::P2);
+        hsm.registerSubstateEntryPoint(AbcState::P1, AbcState::C);
+    } else {
+        hsm.registerSubstateEntryPoint(AbcState::P1, AbcState::C);
+        hsm.registerSubstateEntryPoint(AbcState::P1, AbcState::P2);
+    }
+
+    hsm.registerSubstateEntryPoint(AbcState::P2, AbcState::B);
+    hsm.registerTransition(AbcState::A, AbcState::P1, AbcEvent::E1);
+}
+
+// substates are activated in separate dispatch steps: poll until configuration settles
+bool waitForSettledStates(ABCHsm& hsm, const std::list<hsmcpp::StateID_t>& expected) {
+    for (int i = 0; (i < 300) && (false == compareStateLists(hsm.getActiveStates(), expected)); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+
+    // make sure no pending step changes the configuration afterwards
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    return compareStateLists(hsm.getActiveStates(), expected);
+}
+
+void validateMultilevelCancel(ABCHsm& hsm, const MultilevelCancelCounters& cnt) {
+    EXPECT_TRUE(waitForSettledStates(hsm, {AbcState::A}));
+    EXPECT_EQ(cnt.enterA, 2);  // initial + restore
+    EXPECT_EQ(cnt.exitA, 1);
+    EXPECT_EQ(cnt.enterB, 1);
+    EXPECT_EQ(cnt.enterC, 1);
+    // every state activated by the cancelled transition is exited again
+    EXPECT_EQ(cnt.exitC, 1);
+    EXPECT_EQ(cnt.exitP2, 1);
+    EXPECT_EQ(cnt.exitP1, 1);
+}
+}  // namespace
+
+TEST_F(ABCHsm, substate_multilevel_parallel_entrypoint_entry_cancel_restores_source) {
+    // https://github.com/igor-krechetov/hsmcpp/issues/43
+    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_056,HSMCPP.SWR_HSM_160");
+    TEST_DESCRIPTION(
+        "A -> P1 { *P2 { *B } || *C }; B cancels entry: the whole transition is cancelled, C, P2 and P1 are exited "
+        "and A is restored");
+    /*
+    @startuml
+    left to right direction
+    title substate_multilevel_parallel_entrypoint_entry_cancel_restores_source
+
+    state A #LightGreen
+    [*] --> A
+    A -[#green,bold]-> P1 : E1
+    state P1 {
+        [*] --> P2
+        state P2 {
+            state B #red
+            note right of B : onEntering() returns false
+            [*] --> B
+        }
+        --
+        [*] --> C
+    }
+    @enduml
+    */
+
+    //-------------------------------------------
+    // PRECONDITIONS
+    MultilevelCancelCounters cnt;
+
+    registerMultilevelCancelModel(*this, cnt, true);
+    initializeHsm();
+    ASSERT_TRUE(compareStateLists(getActiveStates(), {AbcState::A}));
+
+    //-------------------------------------------
+    // ACTIONS
+    transition(AbcEvent::E1);
+
+    //-------------------------------------------
+    // VALIDATION
+    validateMultilevelCancel(*this, cnt);
+}
+
+TEST_F(ABCHsm, substate_multilevel_parallel_entrypoint_entry_cancel_restores_source_reversed) {
+    // https://github.com/igor-krechetov/hsmcpp/issues/43
+    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_056,HSMCPP.SWR_HSM_160");
+    TEST_DESCRIPTION(
+        "same as substate_multilevel_parallel_entrypoint_entry_cancel_restores_source, but entry points of P1 are "
+        "registered in reverse order (C before P2). Result must not depend on registration order");
+    /*
+    @startuml
+    left to right direction
+    title substate_multilevel_parallel_entrypoint_entry_cancel_restores_source_reversed
+
+    state A #LightGreen
+    [*] --> A
+    A -[#green,bold]-> P1 : E1
+    state P1 {
+        [*] --> C
+        --
+        [*] --> P2
+        state P2 {
+            state B #red
+            note right of B : onEntering() returns false
+            [*] --> B
+        }
+    }
+    @enduml
+    */
+
+    //-------------------------------------------
+    // PRECONDITIONS
+    MultilevelCancelCounters cnt;
+
+    registerMultilevelCancelModel(*this, cnt, false);
+    initializeHsm();
+    ASSERT_TRUE(compareStateLists(getActiveStates(), {AbcState::A}));
+
+    //-------------------------------------------
+    // ACTIONS
+    transition(AbcEvent::E1);
+
+    //-------------------------------------------
+    // VALIDATION
+    validateMultilevelCancel(*this, cnt);
 }

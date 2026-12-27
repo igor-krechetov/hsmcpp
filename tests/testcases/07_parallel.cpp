@@ -1,5 +1,11 @@
 // Copyright (C) 2021 Ihor Krechetov
 // Distributed under MIT license. See file LICENSE for details
+#include <chrono>
+#include <list>
+#include <string>
+#include <thread>
+#include <vector>
+
 #include "hsm/ABCHsm.hpp"
 
 // Notation legend for the parallel test titles has moved to tests/README.md.
@@ -417,7 +423,7 @@ TEST_F(ABCHsm, parallel_transition_10_internal_priority) {
 }
 
 TEST_F(ABCHsm, parallel_transition_canceled_01) {
-    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_057");
+    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_057,HSMCPP.SWR_HSM_055");
     TEST_DESCRIPTION("A -> [*#B + *#C] -> D {Cx}");
 
     //-------------------------------------------
@@ -457,7 +463,7 @@ TEST_F(ABCHsm, parallel_transition_canceled_01) {
 }
 
 TEST_F(ABCHsm, parallel_transition_canceled_02) {
-    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_057");
+    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_057,HSMCPP.SWR_HSM_161");
     TEST_DESCRIPTION("A -> / *B -> D + xE / *C -> F /");
 
     //-------------------------------------------
@@ -484,7 +490,8 @@ TEST_F(ABCHsm, parallel_transition_canceled_02) {
 
     //-------------------------------------------
     // ACTIONS
-    ASSERT_TRUE(transitionSync(AbcEvent::E2, TIMEOUT_SYNC_TRANSITION));
+    // B -> E is cancelled, so the event is reported as failed even though other transitions completed
+    ASSERT_FALSE(transitionSync(AbcEvent::E2, TIMEOUT_SYNC_TRANSITION));
 
     //-------------------------------------------
     // VALIDATION
@@ -1007,9 +1014,113 @@ TEST_F(ABCHsm, parallel_selftransition_priority_01) {
     EXPECT_EQ(mTransitionCounterE1, 2);
 }
 
-TEST_F(ABCHsm, DISABLED_parallel_selftransition_priority_02) {
-    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_133");
-    // TODO: do parallel_selftransition but with external self transition. test when all 3 types are available
+namespace {
+// A -E1-> A (external self-transition)
+// A -E1-> B
+// returns sequence of callbacks executed while processing E1
+std::vector<std::string> runExternalSelfAndRegularTransition(ABCHsm& hsm, const bool registerSelfFirst) {
+    std::vector<std::string> log;
+    auto logState = [&log](const char* entry) {
+        log.emplace_back(entry);
+    };
+
+    hsm.registerState(
+        AbcState::A,
+        [logState](const VariantVector_t&) { logState("A.changed"); },
+        [logState](const VariantVector_t&) {
+            logState("A.enter");
+            return true;
+        },
+        [logState]() {
+            logState("A.exit");
+            return true;
+        });
+    hsm.registerState(
+        AbcState::B,
+        [logState](const VariantVector_t&) { logState("B.changed"); },
+        [logState](const VariantVector_t&) {
+            logState("B.enter");
+            return true;
+        },
+        [logState]() {
+            logState("B.exit");
+            return true;
+        });
+
+    const HsmTransitionCallback_t onSelf = [logState](const VariantVector_t&) {
+        logState("T(A->A)");
+    };
+    const HsmTransitionCallback_t onRegular = [logState](const VariantVector_t&) {
+        logState("T(A->B)");
+    };
+
+    if (true == registerSelfFirst) {
+        hsm.registerSelfTransition(AbcState::A, AbcEvent::E1, TransitionType::EXTERNAL_TRANSITION, onSelf);
+        hsm.registerTransition(AbcState::A, AbcState::B, AbcEvent::E1, onRegular);
+    } else {
+        hsm.registerTransition(AbcState::A, AbcState::B, AbcEvent::E1, onRegular);
+        hsm.registerSelfTransition(AbcState::A, AbcEvent::E1, TransitionType::EXTERNAL_TRANSITION, onSelf);
+    }
+
+    hsm.initializeHsm();
+    EXPECT_TRUE(compareStateLists(hsm.getActiveStates(), {AbcState::A}));
+    log.clear();  // ignore initial entry of A
+
+    EXPECT_TRUE(hsm.transitionSync(AbcEvent::E1, TIMEOUT_SYNC_TRANSITION));
+    return log;
+}
+}  // namespace
+
+// External self-transition + regular transition on the same event behave like any other fan-out: the source is
+// exited once, the self-transition is executed first (SWR_HSM_133) and re-enters the source, then the regular
+// transition enters its target. Both targets stay active. Result does not depend on registration order.
+TEST_F(ABCHsm, parallel_selftransition_external_and_regular_self_first) {
+    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_133,HSMCPP.SWR_HSM_044");
+    TEST_DESCRIPTION(
+        "*A -> A (external) + B, self-transition registered first: source is re-entered and B is entered, both stay active");
+    /*
+    @startuml
+    left to right direction
+    title parallel_selftransition_external_and_regular_self_first
+
+    state A #LightGreen : onAEnter\nonA\nonAExit
+    state B #LightGreen : onBEnter\nonB\nonBExit
+
+    A -[#green,bold]-> A : E1 (external, registered 1st)
+    A -[#green,bold]-> B : E1 (registered 2nd)
+    @enduml
+    */
+
+    const std::vector<std::string> log = runExternalSelfAndRegularTransition(*this, true);
+
+    const std::vector<std::string> expected = {"A.exit", "T(A->A)", "A.enter", "A.changed", "T(A->B)", "B.enter", "B.changed"};
+    EXPECT_EQ(log, expected);
+    EXPECT_TRUE(compareStateLists(getActiveStates(), {AbcState::A, AbcState::B}));
+}
+
+TEST_F(ABCHsm, parallel_selftransition_external_and_regular_regular_first) {
+    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_133,HSMCPP.SWR_HSM_044");
+    TEST_DESCRIPTION(
+        "*A -> A (external) + B, regular transition registered first: source is re-entered and B is entered, both stay active");
+    /*
+    @startuml
+    left to right direction
+    title parallel_selftransition_external_and_regular_regular_first
+
+    state A #LightGreen : onAEnter\nonA\nonAExit
+    state B #LightGreen : onBEnter\nonB\nonBExit
+
+    A -[#green,bold]-> B : E1 (registered 1st)
+    A -[#green,bold]-> A : E1 (external, registered 2nd)
+    @enduml
+    */
+
+    const std::vector<std::string> log = runExternalSelfAndRegularTransition(*this, false);
+
+    // self-transition is executed first even though it was registered second
+    const std::vector<std::string> expected = {"A.exit", "T(A->A)", "A.enter", "A.changed", "T(A->B)", "B.enter", "B.changed"};
+    EXPECT_EQ(log, expected);
+    EXPECT_TRUE(compareStateLists(getActiveStates(), {AbcState::A, AbcState::B}));
 }
 
 TEST_F(ABCHsm, parallel_selftransition_multiple) {
@@ -1062,4 +1173,501 @@ TEST_F(ABCHsm, parallel_selftransition_multiple) {
     EXPECT_EQ(mTransitionCounterE1, 1);
     EXPECT_EQ(mTransitionCounterE2, 1);
     EXPECT_EQ(mTransitionCounterE3, 0);
+}
+
+namespace {
+// F -E1-> P1 { *A }
+// F -E1-> P2 { *B, *C }   (two entry points = two parallel regions)
+// F -E1-> D
+// entry callback of rejectingState cancels the transition
+void registerFanOutCancelModel(ABCHsm& hsm, const hsmcpp::StateID_t rejectingState) {
+    const std::list<hsmcpp::StateID_t> states = {AbcState::F, AbcState::A, AbcState::B, AbcState::C, AbcState::D};
+
+    hsm.setInitialState(AbcState::F);
+
+    for (const hsmcpp::StateID_t state : states) {
+        const bool accept = (state != rejectingState);
+
+        hsm.registerState(state, nullptr, [accept](const VariantVector_t&) { return accept; });
+    }
+
+    hsm.registerSubstateEntryPoint(AbcState::P1, AbcState::A);
+    hsm.registerSubstateEntryPoint(AbcState::P2, AbcState::B);
+    hsm.registerSubstateEntryPoint(AbcState::P2, AbcState::C);
+
+    hsm.registerTransition(AbcState::F, AbcState::P1, AbcEvent::E1);
+    hsm.registerTransition(AbcState::F, AbcState::P2, AbcEvent::E1);
+    hsm.registerTransition(AbcState::F, AbcState::D, AbcEvent::E1);
+}
+
+// branches of a fan-out complete in separate dispatch steps: poll until configuration settles
+bool waitForActiveStates(ABCHsm& hsm, const std::list<hsmcpp::StateID_t>& expected) {
+    for (int i = 0; (i < 300) && (false == compareStateLists(hsm.getActiveStates(), expected)); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+
+    // make sure no pending step changes the configuration afterwards
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    return compareStateLists(hsm.getActiveStates(), expected);
+}
+}  // namespace
+
+TEST_F(ABCHsm, parallel_transition_canceled_composite_entrypoint) {
+    // https://github.com/igor-krechetov/hsmcpp/issues/43
+    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_057,HSMCPP.SWR_HSM_051,HSMCPP.SWR_HSM_160");
+    TEST_DESCRIPTION(
+        "F -> [P1{*A} + P2{*B, *C} + D]; entry point A cancels: only F -> P1 is cancelled, F is restored, other "
+        "transitions complete");
+    /*
+    @startuml
+    left to right direction
+    title parallel_transition_canceled_composite_entrypoint
+
+    state F #LightGreen
+    [*] --> F
+    F -[#green,bold]-> P1 : E1
+    F -[#green,bold]-> P2 : E1
+    F -[#green,bold]-> D : E1
+    state P1 {
+        state A #red
+        note right of A : onEntering() returns false
+        [*] --> A
+    }
+    state P2 #LightGreen {
+        state B #LightGreen
+        [*] --> B
+        --
+        state C #LightGreen
+        [*] --> C
+    }
+    state D #LightGreen
+    @enduml
+    */
+
+    //-------------------------------------------
+    // PRECONDITIONS
+    registerFanOutCancelModel(*this, AbcState::A);
+    initializeHsm();
+    ASSERT_TRUE(compareStateLists(getActiveStates(), {AbcState::F}));
+
+    //-------------------------------------------
+    // ACTIONS
+    transition(AbcEvent::E1);
+
+    //-------------------------------------------
+    // VALIDATION
+    EXPECT_TRUE(waitForActiveStates(*this, {AbcState::F, AbcState::P2, AbcState::B, AbcState::C, AbcState::D}));
+}
+
+TEST_F(ABCHsm, parallel_transition_canceled_composite_parallel_region) {
+    // https://github.com/igor-krechetov/hsmcpp/issues/43
+    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_057,HSMCPP.SWR_HSM_051,HSMCPP.SWR_HSM_160");
+    TEST_DESCRIPTION(
+        "F -> [P1{*A} + P2{*B, *C} + D]; entry point C cancels: the whole F -> P2 transition (including region B) is "
+        "cancelled, F is restored, other transitions complete");
+    /*
+    @startuml
+    left to right direction
+    title parallel_transition_canceled_composite_parallel_region
+
+    state F #LightGreen
+    [*] --> F
+    F -[#green,bold]-> P1 : E1
+    F -[#green,bold]-> P2 : E1
+    F -[#green,bold]-> D : E1
+    state P1 #LightGreen {
+        state A #LightGreen
+        [*] --> A
+    }
+    state P2 {
+        [*] --> B
+        --
+        state C #red
+        note right of C : onEntering() returns false
+        [*] --> C
+    }
+    state D #LightGreen
+    @enduml
+    */
+
+    //-------------------------------------------
+    // PRECONDITIONS
+    registerFanOutCancelModel(*this, AbcState::C);
+    initializeHsm();
+    ASSERT_TRUE(compareStateLists(getActiveStates(), {AbcState::F}));
+
+    //-------------------------------------------
+    // ACTIONS
+    transition(AbcEvent::E1);
+
+    //-------------------------------------------
+    // VALIDATION
+    EXPECT_TRUE(waitForActiveStates(*this, {AbcState::F, AbcState::P1, AbcState::A, AbcState::D}));
+}
+
+TEST_F(ABCHsm, parallel_transition_canceled_atomic_target_with_composites) {
+    // https://github.com/igor-krechetov/hsmcpp/issues/43
+    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_057,HSMCPP.SWR_HSM_051");
+    TEST_DESCRIPTION(
+        "F -> [P1{*A} + P2{*B, *C} + D]; D cancels: only F -> D is cancelled, F is restored, transitions into "
+        "composites complete");
+    /*
+    @startuml
+    left to right direction
+    title parallel_transition_canceled_atomic_target_with_composites
+
+    state F #LightGreen
+    [*] --> F
+    F -[#green,bold]-> P1 : E1
+    F -[#green,bold]-> P2 : E1
+    F -[#green,bold]-> D : E1
+    state P1 #LightGreen {
+        state A #LightGreen
+        [*] --> A
+    }
+    state P2 #LightGreen {
+        state B #LightGreen
+        [*] --> B
+        --
+        state C #LightGreen
+        [*] --> C
+    }
+    state D #red
+    note right of D : onEntering() returns false
+    @enduml
+    */
+
+    //-------------------------------------------
+    // PRECONDITIONS
+    registerFanOutCancelModel(*this, AbcState::D);
+    initializeHsm();
+    ASSERT_TRUE(compareStateLists(getActiveStates(), {AbcState::F}));
+
+    //-------------------------------------------
+    // ACTIONS
+    transition(AbcEvent::E1);
+
+    //-------------------------------------------
+    // VALIDATION
+    EXPECT_TRUE(waitForActiveStates(*this, {AbcState::F, AbcState::P1, AbcState::A, AbcState::P2, AbcState::B, AbcState::C}));
+}
+
+namespace {
+// A -E1-> B (cancels on first attempt)
+// A -E1-> C
+void runRetryAfterCancelScenario(ABCHsm& hsm, const bool registerCancelledFirst) {
+    //-------------------------------------------
+    // PRECONDITIONS
+    bool acceptB = false;
+    int enterA = 0;
+    int enterB = 0;
+    int enterC = 0;
+    int failedTransitions = 0;
+    hsmcpp::TransitionFailureReason failureReason = hsmcpp::TransitionFailureReason::NO_TRANSITION;
+
+    hsm.registerFailedTransitionCallback([&](const std::list<hsmcpp::StateID_t>&,
+                                             const hsmcpp::EventID_t,
+                                             const VariantVector_t&,
+                                             const hsmcpp::TransitionFailureReason reason) {
+        ++failedTransitions;
+        failureReason = reason;
+    });
+    hsm.registerState(AbcState::A, nullptr, [&](const VariantVector_t&) {
+        ++enterA;
+        return true;
+    });
+    hsm.registerState(AbcState::B, nullptr, [&](const VariantVector_t&) {
+        ++enterB;
+        return acceptB;
+    });
+    hsm.registerState(AbcState::C, nullptr, [&](const VariantVector_t&) {
+        ++enterC;
+        return true;
+    });
+
+    if (true == registerCancelledFirst) {
+        hsm.registerTransition(AbcState::A, AbcState::B, AbcEvent::E1);
+        hsm.registerTransition(AbcState::A, AbcState::C, AbcEvent::E1);
+    } else {
+        hsm.registerTransition(AbcState::A, AbcState::C, AbcEvent::E1);
+        hsm.registerTransition(AbcState::A, AbcState::B, AbcEvent::E1);
+    }
+
+    hsm.initializeHsm();
+    ASSERT_TRUE(compareStateLists(hsm.getActiveStates(), {AbcState::A}));
+
+    //-------------------------------------------
+    // ACTIONS & VALIDATION
+    // one of the transitions was cancelled: the event is reported as failed after all transitions were processed
+    EXPECT_FALSE(hsm.transitionSync(AbcEvent::E1, TIMEOUT_SYNC_TRANSITION));
+    EXPECT_TRUE(compareStateLists(hsm.getActiveStates(), {AbcState::A, AbcState::C}));
+    EXPECT_EQ(failedTransitions, 1);
+    EXPECT_EQ(failureReason, hsmcpp::TransitionFailureReason::CANCELED_BY_ENTRY);
+    EXPECT_EQ(enterA, 2);  // initial + restore
+    EXPECT_EQ(enterB, 1);
+    EXPECT_EQ(enterC, 1);
+
+    // retry: cancelled transition is still pending at its source
+    acceptB = true;
+    EXPECT_TRUE(hsm.transitionSync(AbcEvent::E1, TIMEOUT_SYNC_TRANSITION));
+    EXPECT_TRUE(compareStateLists(hsm.getActiveStates(), {AbcState::B, AbcState::C}));
+    EXPECT_EQ(failedTransitions, 1);
+    EXPECT_EQ(enterA, 2);
+    EXPECT_EQ(enterB, 2);
+    EXPECT_EQ(enterC, 1);  // already active target is not entered again
+}
+}  // namespace
+
+TEST_F(ABCHsm, parallel_transition_canceled_source_restored_regardless_of_order) {
+    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_057,HSMCPP.SWR_HSM_051,HSMCPP.SWR_HSM_030,HSMCPP.SWR_HSM_161");
+    TEST_DESCRIPTION(
+        "A -> [B + C]; B is registered first and cancels: A must be restored even though A -> C is processed after "
+        "it. Retrying the event completes A -> B without entering C again");
+    /*
+    @startuml
+    left to right direction
+    title parallel_transition_canceled_source_restored_regardless_of_order
+
+    state A #LightGreen
+    state B #red
+    note right of B : onEntering() returns false\n(on first attempt)
+    state C #LightGreen
+    [*] --> A
+    A -[#green,bold]-> B : E1
+    A -[#green,bold]-> C : E1
+    @enduml
+    */
+
+    runRetryAfterCancelScenario(*this, true);
+}
+
+TEST_F(ABCHsm, parallel_transition_canceled_source_restored_regardless_of_order_reversed) {
+    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_057,HSMCPP.SWR_HSM_051,HSMCPP.SWR_HSM_030,HSMCPP.SWR_HSM_161");
+    TEST_DESCRIPTION(
+        "same as parallel_transition_canceled_source_restored_regardless_of_order, but A -> C is registered first");
+
+    runRetryAfterCancelScenario(*this, false);
+}
+
+TEST_F(ABCHsm, parallel_transition_sync_waits_for_all_transitions) {
+    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_046,HSMCPP.SWR_HSM_161");
+    TEST_DESCRIPTION(
+        "F -> [P1{*A} + P2{*B, *C} + D]; synchronous transition must return only after entry points of all composite "
+        "targets were activated");
+    /*
+    @startuml
+    left to right direction
+    title parallel_transition_sync_waits_for_all_transitions
+
+    state F #orange
+    [*] --> F
+    F -[#green,bold]-> P1 : E1
+    F -[#green,bold]-> P2 : E1
+    F -[#green,bold]-> D : E1
+    state P1 #LightGreen {
+        state A #LightGreen
+        [*] --> A
+    }
+    state P2 #LightGreen {
+        state B #LightGreen
+        [*] --> B
+        --
+        state C #LightGreen
+        [*] --> C
+    }
+    state D #LightGreen
+    @enduml
+    */
+
+    //-------------------------------------------
+    // PRECONDITIONS
+    registerFanOutCancelModel(*this, INVALID_HSM_STATE_ID);
+    initializeHsm();
+    ASSERT_TRUE(compareStateLists(getActiveStates(), {AbcState::F}));
+
+    //-------------------------------------------
+    // ACTIONS
+    EXPECT_TRUE(transitionSync(AbcEvent::E1, TIMEOUT_SYNC_TRANSITION));
+
+    //-------------------------------------------
+    // VALIDATION
+    // no polling: configuration must be complete when transitionSync() returns
+    EXPECT_TRUE(
+        compareStateLists(getActiveStates(), {AbcState::P1, AbcState::A, AbcState::P2, AbcState::B, AbcState::C, AbcState::D}));
+}
+
+TEST_F(ABCHsm, parallel_transition_sync_reports_cancelled_composite_entry) {
+    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_161,HSMCPP.SWR_HSM_160");
+    TEST_DESCRIPTION(
+        "F -> [P1{*A} + P2{*B, *C} + D]; entry point C cancels: synchronous transition returns false after all "
+        "transitions were processed and failed transition callback is called once");
+    /*
+    @startuml
+    left to right direction
+    title parallel_transition_sync_reports_cancelled_composite_entry
+
+    state F #LightGreen
+    [*] --> F
+    F -[#green,bold]-> P1 : E1
+    F -[#green,bold]-> P2 : E1
+    F -[#green,bold]-> D : E1
+    state P1 #LightGreen {
+        state A #LightGreen
+        [*] --> A
+    }
+    state P2 {
+        [*] --> B
+        --
+        state C #red
+        note right of C : onEntering() returns false
+        [*] --> C
+    }
+    state D #LightGreen
+    @enduml
+    */
+
+    //-------------------------------------------
+    // PRECONDITIONS
+    int failedTransitions = 0;
+    hsmcpp::TransitionFailureReason failureReason = hsmcpp::TransitionFailureReason::NO_TRANSITION;
+
+    registerFailedTransitionCallback([&](const std::list<hsmcpp::StateID_t>&,
+                                         const hsmcpp::EventID_t,
+                                         const VariantVector_t&,
+                                         const hsmcpp::TransitionFailureReason reason) {
+        ++failedTransitions;
+        failureReason = reason;
+    });
+    registerFanOutCancelModel(*this, AbcState::C);
+    initializeHsm();
+    ASSERT_TRUE(compareStateLists(getActiveStates(), {AbcState::F}));
+
+    //-------------------------------------------
+    // ACTIONS
+    EXPECT_FALSE(transitionSync(AbcEvent::E1, TIMEOUT_SYNC_TRANSITION));
+
+    //-------------------------------------------
+    // VALIDATION
+    EXPECT_TRUE(compareStateLists(getActiveStates(), {AbcState::F, AbcState::P1, AbcState::A, AbcState::D}));
+    EXPECT_EQ(failedTransitions, 1);
+    EXPECT_EQ(failureReason, hsmcpp::TransitionFailureReason::CANCELED_BY_ENTRY);
+}
+
+namespace {
+// A -E1-> B, A -E1-> C (both become active)
+// B -E2-> D, C -E2-> E
+void registerTwoSourcesModel(ABCHsm& hsm,
+                             hsmcpp::TransitionFailureReason& outReason,
+                             int& outFailedCount,
+                             const bool cancelEntryD,
+                             const bool cancelExitC,
+                             const bool conditionBtoD,
+                             const bool transitionCtoE) {
+    hsm.registerFailedTransitionCallback([&outReason, &outFailedCount](const std::list<hsmcpp::StateID_t>&,
+                                                                       const hsmcpp::EventID_t,
+                                                                       const VariantVector_t&,
+                                                                       const hsmcpp::TransitionFailureReason reason) {
+        ++outFailedCount;
+        outReason = reason;
+    });
+    hsm.registerState(AbcState::A);
+    hsm.registerState(AbcState::B);
+    hsm.registerState(AbcState::C, nullptr, nullptr, [cancelExitC]() { return (false == cancelExitC); });
+    hsm.registerState(AbcState::D, nullptr, [cancelEntryD](const VariantVector_t&) { return (false == cancelEntryD); });
+    hsm.registerState(AbcState::E);
+
+    hsm.registerTransition(AbcState::A, AbcState::B, AbcEvent::E1);
+    hsm.registerTransition(AbcState::A, AbcState::C, AbcEvent::E1);
+    hsm.registerTransition(AbcState::B, AbcState::D, AbcEvent::E2, nullptr, [conditionBtoD](const VariantVector_t&) {
+        return conditionBtoD;
+    });
+
+    if (true == transitionCtoE) {
+        hsm.registerTransition(AbcState::C, AbcState::E, AbcEvent::E2);
+    }
+}
+}  // namespace
+
+TEST_F(ABCHsm, parallel_transition_failure_reason_priority_cancel) {
+    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_049,HSMCPP.SWR_HSM_161");
+    TEST_DESCRIPTION(
+        "[*B, *C]; E2: B -> D is cancelled by entry of D, C -> E is cancelled by exit of C. Event is reported once "
+        "with the reason of the highest priority (exit callback)");
+    /*
+    @startuml
+    left to right direction
+    title parallel_transition_failure_reason_priority_cancel
+
+    [*] --> A
+    A --> B : E1
+    A --> C : E1
+    state B #LightGreen
+    state C #LightGreen
+    state D #red
+    note right of D : onEntering() returns false
+    note right of C : onExiting() returns false
+    B -[#green,bold]-> D : E2
+    C -[#green,bold]-> E : E2
+    @enduml
+    */
+
+    //-------------------------------------------
+    // PRECONDITIONS
+    hsmcpp::TransitionFailureReason reason = hsmcpp::TransitionFailureReason::NO_TRANSITION;
+    int failedCount = 0;
+
+    registerTwoSourcesModel(*this, reason, failedCount, true, true, true, true);
+    initializeHsm();
+    ASSERT_TRUE(transitionSync(AbcEvent::E1, TIMEOUT_SYNC_TRANSITION));
+    ASSERT_TRUE(compareStateLists(getActiveStates(), {AbcState::B, AbcState::C}));
+
+    //-------------------------------------------
+    // ACTIONS
+    EXPECT_FALSE(transitionSync(AbcEvent::E2, TIMEOUT_SYNC_TRANSITION));
+
+    //-------------------------------------------
+    // VALIDATION
+    EXPECT_TRUE(compareStateLists(getActiveStates(), {AbcState::B, AbcState::C}));
+    EXPECT_EQ(failedCount, 1);
+    EXPECT_EQ(reason, hsmcpp::TransitionFailureReason::CANCELED_BY_EXIT);
+}
+
+TEST_F(ABCHsm, parallel_transition_failure_reason_priority_rejection) {
+    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_049,HSMCPP.SWR_HSM_161");
+    TEST_DESCRIPTION(
+        "[*B, *C]; E2: condition of B -> D is false, C has no transition for E2. Event is reported once as failed "
+        "conditions (higher priority than missing transition)");
+    /*
+    @startuml
+    left to right direction
+    title parallel_transition_failure_reason_priority_rejection
+
+    [*] --> A
+    A --> B : E1
+    A --> C : E1
+    state B #LightGreen
+    state C #LightGreen
+    B -[#red]-> D : E2 [false]
+    @enduml
+    */
+
+    //-------------------------------------------
+    // PRECONDITIONS
+    hsmcpp::TransitionFailureReason reason = hsmcpp::TransitionFailureReason::NO_TRANSITION;
+    int failedCount = 0;
+
+    registerTwoSourcesModel(*this, reason, failedCount, false, false, false, false);
+    initializeHsm();
+    ASSERT_TRUE(transitionSync(AbcEvent::E1, TIMEOUT_SYNC_TRANSITION));
+    ASSERT_TRUE(compareStateLists(getActiveStates(), {AbcState::B, AbcState::C}));
+
+    //-------------------------------------------
+    // ACTIONS
+    EXPECT_FALSE(transitionSync(AbcEvent::E2, TIMEOUT_SYNC_TRANSITION));
+
+    //-------------------------------------------
+    // VALIDATION
+    EXPECT_TRUE(compareStateLists(getActiveStates(), {AbcState::B, AbcState::C}));
+    EXPECT_EQ(failedCount, 1);
+    EXPECT_EQ(reason, hsmcpp::TransitionFailureReason::CONDITION_FAILED);
 }

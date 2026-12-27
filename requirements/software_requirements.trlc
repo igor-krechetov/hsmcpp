@@ -726,9 +726,19 @@ section "Transitions" {
     parent      = SYS_HSM_045
   }
 
+  Software_Requirement SWR_HSM_161 {
+    summary     = "Outcome of an Event with Multiple Transitions"
+    description = "When a single event triggers several transitions, the library SHALL report the outcome of the event only after all of these transitions were processed, including the activation of entry point substates and of states selected by history states. The library SHALL report the event as failed when at least one of these transitions was cancelled, even if other transitions completed. The failed transition callback SHALL be invoked at most once per event."
+    nature      = Nature.Functional
+    criticality = Criticality.NonSafety
+    verification = Verification_Method.Test
+    rationale   = "A synchronous caller and the failed transition callback need a single, deterministic outcome per event that does not depend on registration order or on the order in which the individual transitions finish. Reporting a partial cancellation as a failure lets the application detect that the resulting configuration differs from the one it requested, while the configuration itself stays consistent (SWR-HSM-051, SWR-HSM-160)."
+    parent      = SYS_HSM_039
+  }
+
   Software_Requirement SWR_HSM_049 {
     summary     = "Failed Transition Notification"
-    description = "The library SHALL invoke an application-defined callback when a transition request does not result in a successful state change. The callback SHALL distinguish between transition rejection (no transition matched the event from the current state after guard evaluation) and transition cancellation (a matching transition was selected but cancelled by application-defined callback behavior)."
+    description = "The library SHALL invoke an application-defined callback when a transition request does not result in a successful state change. The callback SHALL receive the reason of the failure: no transition is registered for the event in the active states, all guard conditions of the registered transitions evaluated to false, a transition was cancelled by an entry callback, or a transition was cancelled by an exit callback. When several of these reasons apply to the same event, the library SHALL report the reason with the highest priority, in descending order: cancellation by an exit callback, cancellation by an entry callback, false guard conditions, no registered transition."
     nature      = Nature.Functional
     criticality = Criticality.NonSafety
     verification = Verification_Method.Test
@@ -772,7 +782,7 @@ section "Transitions" {
     nature      = Nature.Functional
     criticality = Criticality.NonSafety
     verification = Verification_Method.Test
-    rationale   = "Applications must never observe an inconsistent state configuration."
+    rationale   = "Applications must never observe an inconsistent state configuration. When a single event triggers several transitions from the same source and only some of them are cancelled, the source is restored by each cancelled transition while the successful transitions keep their targets active (for example A -e1-> B cancelled and A -e1-> C accepted results in A and C being active). The cancelled transition is thereby kept pending at its source and can be retried by raising the event again; a target that is already active is not entered again on retry. The restored source is fully active: its other transitions, timers and state actions remain in effect concurrently with the targets of the successful transitions. On each retry the exit callback of the source and the transition callbacks of the transitions to already-active targets are executed again, so applications must make them safe to repeat. This differs from a transition rejected by its guard condition, which is not executed at all and therefore does not keep its source active. Applications choose between the two behaviors by placing a check either in a guard condition or in the entry callback of the target."
     parent      = SYS_HSM_033
   }
 
@@ -820,11 +830,11 @@ section "Transition Execution Model" {
 
   Software_Requirement SWR_HSM_055 {
     summary     = "Exit Callback Cancellation"
-    description = "The library SHALL allow a state exit callback to cancel the in-progress transition by returning a cancellation indication. When an exit callback cancels, no further callbacks in the transition sequence SHALL execute, the source state SHALL remain active, and no compensating callbacks SHALL be invoked for the cancellation."
+    description = "The library SHALL allow a state exit callback to cancel the in-progress transition by returning a cancellation indication. When an exit callback cancels, the library SHALL NOT execute the transition callback or any entry callback of the transition, and the state whose exit callback cancelled SHALL remain active. States that were already exited by the same transition before the cancelling state SHALL be re-entered, executing their entry callback and state-changed callback; these entry callbacks SHALL NOT be able to cancel the re-entry. Side effects of exit callbacks executed before the cancellation are not undone."
     nature      = Nature.Functional
     criticality = Criticality.NonSafety
     verification = Verification_Method.Test
-    rationale   = "Exit cancellation enables states to refuse departure if preconditions are not met."
+    rationale   = "Exit cancellation enables states to refuse departure if preconditions are not met. Because it belongs to the state, it applies to every transition that would exit that state, including transitions registered on its ancestors, without the ancestors having to know about it. Active states are exited descendant before ancestor (SWR-HSM-026), so when a state that is not a leaf of the active configuration cancels, its already exited descendants must be re-entered to keep the configuration consistent. Allowing their entry callbacks to cancel this re-entry could lead to an endless loop, so the re-entry always completes; entry callbacks of such states must tolerate repeated execution. Placing exit cancellation on leaf states avoids the re-entry."
     parent      = SYS_HSM_034
   }
 
@@ -834,7 +844,17 @@ section "Transition Execution Model" {
     nature      = Nature.Functional
     criticality = Criticality.NonSafety
     verification = Verification_Method.Test
-    rationale   = "Entry cancellation enables validation logic that rejects transitions at the target state."
+    rationale   = "Entry cancellation enables validation logic that rejects transitions at the target state. Unlike a guard condition, the entry callback is executed after the source state was exited and after the transition callback, so it can depend on their results and can combine a check with acquisition of a resource (for example opening a device or locking a resource) in a single step. Because the source state was already exited, cancellation restores it by re-entering it, and the cancelled transition stays pending at its source (SWR-HSM-051). A check that must not keep the source active belongs in a guard condition instead."
+    parent      = SYS_HSM_034
+  }
+
+  Software_Requirement SWR_HSM_160 {
+    summary     = "Composite Entry Atomicity"
+    description = "When a transition enters a composite state, the library SHALL execute the activation of its entry point substates, of all its parallel regions, and of the states selected by a history state as part of that same transition. When the entry callback of any of these states cancels, the library SHALL cancel the whole transition: every state activated by that transition SHALL be exited in bottom-up order, a history record consumed by that transition SHALL be preserved, and the source state SHALL be restored as active. Exit callbacks executed during this rollback SHALL NOT be able to cancel it. A composite state SHALL NOT remain active with only part of its substate configuration activated."
+    nature      = Nature.Functional
+    criticality = Criticality.NonSafety
+    verification = Verification_Method.Test
+    rationale   = "Entering a composite state is a single transition from the application's point of view, even though its substates are activated in several steps. A partially entered composite (a parent without an active substate, or with only some of its parallel regions active) is a configuration that no regular transition can produce, so the application cannot define error handling for it. Treating the entry of a composite like a UML fork, which is either taken completely or not at all, keeps the configuration well defined. Independence between concurrent transitions (SWR-HSM-057) applies between separately registered transitions; the substates activated while entering one composite belong to the transition that entered it. See https://github.com/igor-krechetov/hsmcpp/issues/43."
     parent      = SYS_HSM_034
   }
 

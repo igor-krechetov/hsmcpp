@@ -453,11 +453,13 @@ TEST_F(ABCHsm, finalstate_no_transition) {
 
     registerTransition<ABCHsm>(AbcState::A, AbcState::F1, AbcEvent::E1);
 
-    registerFailedTransitionCallback(
-        [&](const std::list<hsmcpp::StateID_t>& activeStates, const hsmcpp::EventID_t event, const VariantVector_t& args) {
-            lastActiveStates = activeStates;
-            failedEvent = event;
-        });
+    registerFailedTransitionCallback([&](const std::list<hsmcpp::StateID_t>& activeStates,
+                                         const hsmcpp::EventID_t event,
+                                         const VariantVector_t& args,
+                                         const hsmcpp::TransitionFailureReason reason) {
+        lastActiveStates = activeStates;
+        failedEvent = event;
+    });
 
     initializeHsm();
     ASSERT_TRUE(waitAsyncOperation());  // wait for A to activate
@@ -507,7 +509,8 @@ TEST_F(ABCHsm, finalstate_toplevel) {
     registerTransition(AbcState::A, AbcState::F1, AbcEvent::E1);
     registerFailedTransitionCallback([&](const std::list<hsmcpp::StateID_t>& activeStates,
                                          const hsmcpp::EventID_t event,
-                                         const VariantVector_t& args) { wasFailedEvent = true; });
+                                         const VariantVector_t& args,
+                                         const hsmcpp::TransitionFailureReason reason) { wasFailedEvent = true; });
 
     initializeHsm();
 

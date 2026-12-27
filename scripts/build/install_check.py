@@ -46,9 +46,12 @@ def main():
         prefix = Path(tmp) / "prefix"
         build_dir.mkdir(parents=True)
 
+        # same selection as conanfile.py (_get_hsmbuild_platform)
+        platform = "windows" if sys.platform == "win32" else "posix"
+
         steps = [
             ["cmake", "-S", str(src_dir), "-B", str(build_dir), f"-DCMAKE_BUILD_TYPE={build_type}",
-             "-DHSMBUILD_TARGET=library", "-DHSMBUILD_PLATFORM=posix", "-DHSMBUILD_TESTS=OFF",
+             "-DHSMBUILD_TARGET=library", f"-DHSMBUILD_PLATFORM={platform}", "-DHSMBUILD_TESTS=OFF",
              "-DHSMBUILD_EXAMPLES=OFF", "-DHSMBUILD_DEBUGGING=OFF"],
             ["cmake", "--build", str(build_dir), "--config", build_type],
             ["cmake", "--install", str(build_dir), "--prefix", str(prefix), "--config", build_type],

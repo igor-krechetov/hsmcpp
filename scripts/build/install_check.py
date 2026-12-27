@@ -36,6 +36,8 @@ def main():
         sys.exit(__doc__)
 
     build_type = sys.argv[1]
+    if build_type not in ("Debug", "Release", "RelWithDebInfo", "MinSizeRel"):
+        sys.exit(f"FAIL: invalid build type '{build_type}'. Usage: install_check.py <build_type> [<src_dir>]")
     src_dir = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).resolve().parents[2]
     src_include = src_dir / "include" / "hsmcpp"
 

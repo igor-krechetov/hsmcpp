@@ -7,6 +7,7 @@
 #include <functional>
 #include <list>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include "hsmcpp/HsmTypes.hpp"
@@ -81,6 +82,34 @@ struct TransitionInfo {
                    const bool conditionValue);
 };
 
+/**
+ * @details Rollback data of a single external transition. A transition into a composite or history state is executed
+ * as a chain of queued entrypoint/forced events. All events of the chain share the same object so that a cancellation
+ * in any of them can restore the configuration that was active before the transition started.
+ *
+ * @no_requirement internal data structure
+ */
+struct TransitionRollbackInfo {
+    std::list<StateID_t> exitedStates;   // source states exited by the transition (restored on cancel)
+    std::list<StateID_t> enteredStates;  // states activated so far by the transition chain (in order of activation)
+    std::list<std::pair<StateID_t, std::list<StateID_t>>> historyBackup;  // history records consumed by the chain
+    bool canceled = false;
+};
+
+/**
+ * @details Outcome of a single event. An event can be processed in several dispatch steps (entry points, history
+ * restoration). All steps share the same object, so that the outcome is reported only once, after the last step.
+ *
+ * @no_requirement internal data structure
+ */
+struct EventCompletionInfo {
+    std::list<StateID_t> activeStatesSnapshot;            // active states before the event was processed
+    HsmEventStatus rootStatus = HsmEventStatus::PENDING;  // result of the first dispatch step
+    bool canceledByEntry = false;                         // at least one transition was cancelled by an entering callback
+    bool canceledByExit = false;                          // at least one transition was cancelled by an exiting callback
+    bool conditionFailed = false;                         // at least one active state had transitions with false conditions
+};
+
 /// @no_requirement internal data structure
 struct PendingEventInfo {
     TransitionBehavior transitionType = TransitionBehavior::REGULAR;
@@ -90,6 +119,9 @@ struct PendingEventInfo {
     std::shared_ptr<ConditionVariable> syncProcessed;
     std::shared_ptr<HsmEventStatus> transitionStatus;
     std::shared_ptr<std::list<TransitionInfo>> forcedTransitionsInfo;
+    std::shared_ptr<TransitionRollbackInfo> rollback;
+    std::shared_ptr<EventCompletionInfo> completion;
+    StateID_t entryPointParent = INVALID_HSM_STATE_ID;  // state whose entry points must be activated (ENTRYPOINT only)
     bool ignoreEntryPoints = false;
 
     PendingEventInfo() = default;

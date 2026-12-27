@@ -113,6 +113,9 @@ PendingEventInfo& PendingEventInfo::operator=(PendingEventInfo&& src) noexcept {
         syncProcessed = std::move(src.syncProcessed);
         transitionStatus = std::move(src.transitionStatus);
         forcedTransitionsInfo = std::move(src.forcedTransitionsInfo);
+        rollback = std::move(src.rollback);
+        completion = std::move(src.completion);
+        entryPointParent = src.entryPointParent;
         ignoreEntryPoints = src.ignoreEntryPoints;
 
         src.id = INVALID_HSM_EVENT_ID;

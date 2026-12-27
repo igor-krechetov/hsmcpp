@@ -42,10 +42,12 @@ void @CLASS_NAME@::configureActions() {
 
 void @CLASS_NAME@::onTransitionFailed(const std::list<hsmcpp::StateID_t>& activeStates,
                                       const hsmcpp::EventID_t event,
-                                      const hsmcpp::VariantVector_t& args) {
+                                      const hsmcpp::VariantVector_t& args,
+                                      const hsmcpp::TransitionFailureReason reason) {
     (void) activeStates;
     (void) event;
     (void) args;
+    (void) reason;
     // do nothing
 }
 

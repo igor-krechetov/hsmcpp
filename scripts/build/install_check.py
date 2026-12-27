@@ -4,9 +4,13 @@
 Regression guard for the install step: headers must land under <prefix>/include/hsmcpp/ with the same
 relative path they have in include/hsmcpp/ (plus the generated version.hpp at the top level). A broken
 relative-path computation shows up as stray directories, for example the absolute build path appended
-to the destination on Windows.
+to the destination (a hard error on Windows).
 
-Usage: install_check.py <build_dir> <build_type> [<src_dir>]
+The script configures, builds and installs the library itself, in a build directory OUTSIDE of the
+source tree, the way package managers (Conan, vcpkg) do. The regular CI build directory is inside the
+source tree and does not reproduce path bugs that depend on the build directory location.
+
+Usage: install_check.py <build_type> [<src_dir>]
 
 The script is project specific, so it lives in the hsmcpp repository. The shared build workflow
 (hsm-github-workflows build.yml) calls it through the `install_check_script` input.
@@ -28,20 +32,29 @@ REQUIRED = [
 
 
 def main():
-    if len(sys.argv) < 3:
+    if len(sys.argv) < 2:
         sys.exit(__doc__)
 
-    build_dir = Path(sys.argv[1])
-    build_type = sys.argv[2]
-    src_dir = Path(sys.argv[3]) if len(sys.argv) > 3 else Path(__file__).resolve().parents[2]
+    build_type = sys.argv[1]
+    src_dir = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).resolve().parents[2]
     src_include = src_dir / "include" / "hsmcpp"
 
     with tempfile.TemporaryDirectory() as tmp:
+        build_dir = Path(tmp) / "b" / "build" / build_type  # same shape as a Conan build folder
         prefix = Path(tmp) / "prefix"
-        cmd = ["cmake", "--install", str(build_dir), "--prefix", str(prefix), "--config", build_type]
-        print("RUN:", " ".join(cmd), flush=True)
-        if subprocess.run(cmd).returncode != 0:
-            sys.exit("FAIL: cmake --install failed")
+        build_dir.mkdir(parents=True)
+
+        steps = [
+            ["cmake", "-S", str(src_dir), "-B", str(build_dir), f"-DCMAKE_BUILD_TYPE={build_type}",
+             "-DHSMBUILD_TARGET=library", "-DHSMBUILD_PLATFORM=posix", "-DHSMBUILD_TESTS=OFF",
+             "-DHSMBUILD_EXAMPLES=OFF", "-DHSMBUILD_DEBUGGING=OFF"],
+            ["cmake", "--build", str(build_dir), "--config", build_type],
+            ["cmake", "--install", str(build_dir), "--prefix", str(prefix), "--config", build_type],
+        ]
+        for cmd in steps:
+            print("RUN:", " ".join(cmd), flush=True)
+            if subprocess.run(cmd).returncode != 0:
+                sys.exit(f"FAIL: {' '.join(cmd[:2])} failed")
 
         inc = prefix / "include" / "hsmcpp"
         if not inc.is_dir():

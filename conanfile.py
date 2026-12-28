@@ -7,7 +7,7 @@ import os
 
 class HsmcppConan(ConanFile):
     name = "hsmcpp"
-    version = "1.2.0"
+    version = "1.2.1"
     package_type = "library"
 
     description = "C++ library for hierarchical/finite state machines"

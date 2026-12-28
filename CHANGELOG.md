@@ -1,6 +1,10 @@
 # Changelog
 All notable changes to project will be documented in this file.
 
+## [1.2.1] - 2026-12-28
+### Fixed
+- Trace logging (`HSM_TRACE_*`) now works on Windows: thread and process IDs are obtained through the Windows API instead of POSIX `syscall()`/`getpid()` (https://github.com/igor-krechetov/hsmcpp/pull/14).
+
 ## [1.2.0] - 2026-12-27
 ### Added
 - Software requirement `SWR_HSM_160` (Composite Entry Atomicity).

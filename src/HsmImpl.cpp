@@ -11,7 +11,7 @@
 #include "hsmcpp/os/LockGuard.hpp"
 #include "hsmcpp/os/os.hpp"
 
-#if !defined(HSM_DISABLE_THREADSAFETY) && defined(FREERTOS_AVAILABLE)
+#if defined(FREERTOS_AVAILABLE)
   #include "hsmcpp/os/InterruptsFreeSection.hpp"
 #endif
 
@@ -54,13 +54,15 @@ constexpr const char* HSM_TRACE_CLASS = "HierarchicalStateMachine";
 // If performance is critical and it's ensured that HSM is used only from a single thread,
 // then synchronization could be disabled during compilation.
 // #define HSM_DISABLE_THREADSAFETY                     1
-#ifdef HSM_DISABLE_THREADSAFETY
-  #define HSM_SYNC_EVENTS_QUEUE()
-#elif defined(FREERTOS_AVAILABLE)
+// NOTE: queue protection. On FreeRTOS this is interrupt masking and must stay real even in a
+// single-threaded build (an ISR can still enqueue events) -- interrupts are never no-op'd. On
+// other platforms it is a mutex, which the threading backend turns into a no-op when
+// HSM_DISABLE_THREADSAFETY is set, so no per-call #ifdef is needed here.
+#if defined(FREERTOS_AVAILABLE)
   #define HSM_SYNC_EVENTS_QUEUE() InterruptsFreeSection lck
 #else
   #define HSM_SYNC_EVENTS_QUEUE() LockGuard lck(mEventsSync)
-#endif  // HSM_DISABLE_THREADSAFETY
+#endif
 
 // NOLINTEND(cppcoreguidelines-macro-usage)
 
@@ -81,7 +83,7 @@ HierarchicalStateMachine::Impl::~Impl() {
 }
 
 void HierarchicalStateMachine::Impl::resetParent() {
-#ifndef HSM_DISABLE_THREADSAFETY
+#if !defined(HSM_DISABLE_DEBUG_TRACES)
     LockGuard lk(mParentSync);
 #endif
 
@@ -646,10 +648,24 @@ void HierarchicalStateMachine::Impl::dispatchEvents() {
                     mPendingEvents.pop_front();
                 }
 
-                HsmEventStatus transitiontStatus = doTransition(pendingEvent);
+                // follow-up steps (entry points, history) inherit the completion info of the event which created them
+                const bool isRootStep = (nullptr == pendingEvent.completion);
 
-                HSM_TRACE_DEBUG("unlock with status %d", SC2INT(transitiontStatus));
-                pendingEvent.unlock(transitiontStatus);
+                if (true == isRootStep) {
+                    pendingEvent.completion = std::make_shared<EventCompletionInfo>();
+                    pendingEvent.completion->activeStatesSnapshot = mActiveStates;
+                }
+
+                const HsmEventStatus transitiontStatus = doTransition(pendingEvent);
+
+                if (true == isRootStep) {
+                    pendingEvent.completion->rootStatus = transitiontStatus;
+                }
+
+                // outcome is reported only after the last step of the event was processed
+                if (1 == pendingEvent.completion.use_count()) {
+                    completeEvent(pendingEvent);
+                }
             }
 
             if ((false == mStopDispatching) && (false == mPendingEvents.empty())) {
@@ -1059,11 +1075,36 @@ HsmEventStatus HierarchicalStateMachine::Impl::doTransition(const PendingEventIn
     HsmEventStatus res = HsmEventStatus::DONE_FAILED;
     auto activeStatesSnapshot = mActiveStates;
     std::list<StateID_t> acceptedStates;  // list of states that accepted transitions
+    // Forced (history restoring) transitions are processed once. They must not be applied to every active state,
+    // otherwise states of unrelated parallel regions would be replaced.
+    const bool isForced = (TransitionBehavior::FORCED == event.transitionType) && (nullptr != event.forcedTransitionsInfo) &&
+                          (false == event.forcedTransitionsInfo->empty());
+    std::list<StateID_t> sourceStates = activeStatesSnapshot;
 
-    for (auto it = activeStatesSnapshot.rbegin(); it != activeStatesSnapshot.rend(); ++it) {
+    // remaining steps of a transition which was already cancelled must not be executed
+    const bool isCanceledChain = (nullptr != event.rollback) && (true == event.rollback->canceled);
+
+    if (true == isCanceledChain) {
+        HSM_TRACE_DEBUG("skip event <%s>: transition was cancelled", getEventName(event.id).c_str());
+        sourceStates.clear();
+        res = HsmEventStatus::CANCELED;
+    } else if (true == isForced) {
+        sourceStates = {event.forcedTransitionsInfo->front().fromState};
+    } else if ((TransitionBehavior::ENTRYPOINT == event.transitionType) && (INVALID_HSM_STATE_ID != event.entryPointParent)) {
+        // entry points must only be activated for the state which requested them. Otherwise one transition would
+        // activate substates of another composite and their cancellation would affect the wrong transition.
+        sourceStates = {event.entryPointParent};
+    } else {
+        // NOTE: process all active states
+    }
+
+    for (auto it = sourceStates.rbegin();
+         (it != sourceStates.rend()) && ((nullptr == event.rollback) || (false == event.rollback->canceled));
+         ++it) {
         // in case of parallel transitions some states might become inactive after handleSingleTransition()
         // example: [*B, *C] -> D
-        if (true == isStateActive(*it)) {
+        // NOTE: source state of a forced transition (history state) is not necessarily active anymore
+        if ((true == isForced) || (true == isStateActive(*it))) {
             // we don't need to process transitions for active states if their child already processed it
             bool childStateProcessed = false;
 
@@ -1110,18 +1151,69 @@ HsmEventStatus HierarchicalStateMachine::Impl::doTransition(const PendingEventIn
         }
     }
 
-    if (mFailedTransitionCallback && ((HsmEventStatus::DONE_FAILED == res) || (HsmEventStatus::CANCELED == res))) {
-        mFailedTransitionCallback(activeStatesSnapshot, event.id, event.getArgs());
-    }
-
     HSM_TRACE_CALL_RESULT("%d", SC2INT(res));
     return res;
+}
+
+void HierarchicalStateMachine::Impl::markEventFailure(const PendingEventInfo& event, const TransitionFailureReason reason) {
+    // cppcheck-suppress misra-c2012-14.4 ; false-positive. std::shared_ptr has a bool() operator
+    if (event.completion) {
+        switch (reason) {
+            case TransitionFailureReason::CANCELED_BY_ENTRY:
+                event.completion->canceledByEntry = true;
+                break;
+            case TransitionFailureReason::CANCELED_BY_EXIT:
+                event.completion->canceledByExit = true;
+                break;
+            case TransitionFailureReason::CONDITION_FAILED:
+                event.completion->conditionFailed = true;
+                break;
+            case TransitionFailureReason::NO_TRANSITION:
+            default:
+                // NOTE: reported when nothing else was recorded
+                break;
+        }
+    }
+}
+
+void HierarchicalStateMachine::Impl::completeEvent(PendingEventInfo& event) {
+    HSM_TRACE_CALL_DEBUG_ARGS("event=<%s>", getEventName(event.id).c_str());
+    const EventCompletionInfo& completion = *event.completion;
+    HsmEventStatus status = HsmEventStatus::DONE_OK;
+    TransitionFailureReason reason = TransitionFailureReason::NO_TRANSITION;
+
+    // reasons are checked in order of their priority
+    if (true == completion.canceledByExit) {
+        status = HsmEventStatus::CANCELED;
+        reason = TransitionFailureReason::CANCELED_BY_EXIT;
+    } else if (true == completion.canceledByEntry) {
+        status = HsmEventStatus::CANCELED;
+        reason = TransitionFailureReason::CANCELED_BY_ENTRY;
+    } else if (HsmEventStatus::DONE_FAILED == completion.rootStatus) {
+        status = HsmEventStatus::DONE_FAILED;
+        reason = ((true == completion.conditionFailed) ? TransitionFailureReason::CONDITION_FAILED
+                                                       : TransitionFailureReason::NO_TRANSITION);
+    } else {
+        // NOTE: all steps were processed successfully
+    }
+
+    HSM_TRACE_DEBUG("event <%s> completed with status %d (reason %d)",
+                    getEventName(event.id).c_str(),
+                    SC2INT(status),
+                    SC2INT(reason));
+
+    if (mFailedTransitionCallback && (HsmEventStatus::DONE_OK != status)) {
+        mFailedTransitionCallback(completion.activeStatesSnapshot, event.id, event.getArgs(), reason);
+    }
+
+    event.unlock(status);
 }
 
 HsmEventStatus HierarchicalStateMachine::Impl::processExternalTransition(const PendingEventInfo& event,
                                                                          const StateID_t fromState,
                                                                          const TransitionInfo& curTransition,
-                                                                         const std::list<StateID_t>& exitedStates) {
+                                                                         const std::list<StateID_t>& exitedStates,
+                                                                         bool& outRestoreExitedStates) {
     HSM_TRACE_CALL_DEBUG();
     HsmEventStatus res = HsmEventStatus::DONE_FAILED;
 
@@ -1140,16 +1232,38 @@ HsmEventStatus HierarchicalStateMachine::Impl::processExternalTransition(const P
     }
 
     if (true == onStateEntering(curTransition.destinationState, event.getArgs())) {
-        if (true == replaceActiveState(fromState, curTransition.destinationState)) {
+        // forced transitions (history restore) always start from the history state and must not affect other active states
+        const StateID_t sourceState = ((TransitionBehavior::FORCED == event.transitionType) ? curTransition.fromState : fromState);
+        // every regular transition starts its own rollback chain. it's inherited by entrypoint and history transitions
+        // which are executed as part of it, so that the whole chain could be cancelled (issue #43)
+        PendingEventInfo branchEvent = event;
+
+        if (TransitionBehavior::REGULAR == event.transitionType) {
+            branchEvent.rollback = std::make_shared<TransitionRollbackInfo>();
+            branchEvent.rollback->exitedStates = exitedStates;
+        }
+
+        // source of a regular transition was already deactivated by executeExitTransition(). it must not be removed
+        // again: an external self-transition processed earlier for the same event could have re-entered it
+        const bool isTargetActivated = ((TransitionBehavior::REGULAR == event.transitionType)
+                                            ? addActiveState(curTransition.destinationState)
+                                            : replaceActiveState(sourceState, curTransition.destinationState));
+
+        if (true == isTargetActivated) {
             onStateChanged(curTransition.destinationState, event.getArgs());
+
+            // cppcheck-suppress misra-c2012-14.4 ; false-positive. std::shared_ptr has a bool() operator
+            if (branchEvent.rollback) {
+                branchEvent.rollback->enteredStates.emplace_back(curTransition.destinationState);
+            }
         }
 
         // check if current state is a final state
-        if (true == processFinalStateTransition(event, curTransition.destinationState)) {
+        if (true == processFinalStateTransition(branchEvent, curTransition.destinationState)) {
             res = HsmEventStatus::DONE_OK;
         }
         // check if we transitioned into history state
-        else if (true == processHistoryTransition(event, curTransition.destinationState)) {
+        else if (true == processHistoryTransition(branchEvent, curTransition.destinationState)) {
             res = HsmEventStatus::PENDING;
         } else {
             // check if new state has substates and initiate entry transition
@@ -1161,9 +1275,10 @@ HsmEventStatus HierarchicalStateMachine::Impl::processExternalTransition(const P
                                     getStateName(curTransition.destinationState).c_str(),
                                     SC2INT(entryPoints.size()),
                                     getStateName(entryPoints.front()).c_str());
-                    PendingEventInfo entryPointTransitionEvent = event;
+                    PendingEventInfo entryPointTransitionEvent = branchEvent;
 
                     entryPointTransitionEvent.transitionType = TransitionBehavior::ENTRYPOINT;
+                    entryPointTransitionEvent.entryPointParent = curTransition.destinationState;
 
                     {
                         HSM_SYNC_EVENTS_QUEUE();
@@ -1178,16 +1293,58 @@ HsmEventStatus HierarchicalStateMachine::Impl::processExternalTransition(const P
                 res = HsmEventStatus::PENDING;
             }
         }
+    } else if ((TransitionBehavior::REGULAR != event.transitionType) && (nullptr != event.rollback)) {
+        // a later step of a composite/history transition was rejected: cancel the whole transition
+        rollbackTransition(*event.rollback);
+        markEventFailure(event, TransitionFailureReason::CANCELED_BY_ENTRY);
+        res = HsmEventStatus::CANCELED;
     } else {
-        for (const StateID_t& curState : exitedStates) {
+        // source states are restored by the caller after all transitions from the same source were processed.
+        // otherwise a sibling transition processed later would deactivate the restored source again.
+        outRestoreExitedStates = true;
+    }
+
+    return res;
+}
+
+void HierarchicalStateMachine::Impl::rollbackTransition(TransitionRollbackInfo& rollback) {
+    HSM_TRACE_CALL_DEBUG_ARGS("entered=%d, exited=%d",
+                              SC2INT(rollback.enteredStates.size()),
+                              SC2INT(rollback.exitedStates.size()));
+
+    rollback.canceled = true;
+
+    // exit states which were activated by the transition (descendants first)
+    for (auto it = rollback.enteredStates.rbegin(); it != rollback.enteredStates.rend(); ++it) {
+        if (true == isStateActive(*it)) {
+            // to prevent infinite loops we don't allow state to cancel rollback
+            (void)onStateExiting(*it);
+            mActiveStates.remove(*it);
+        }
+    }
+
+    rollback.enteredStates.clear();
+
+    // restore history records which were consumed by the cancelled transition
+    for (auto& backup : rollback.historyBackup) {
+        auto itHistoryData = mHistoryData.find(backup.first);
+
+        if (itHistoryData != mHistoryData.end()) {
+            itHistoryData->second.previousActiveStates = std::move(backup.second);
+        }
+    }
+
+    rollback.historyBackup.clear();
+
+    // re-enter source states
+    for (const StateID_t& curState : rollback.exitedStates) {
+        if (false == isStateActive(curState)) {
             // to prevent infinite loops we don't allow state to cancel transition
             (void)onStateEntering(curState, VariantVector_t());
             (void)addActiveState(curState);
             onStateChanged(curState, VariantVector_t());
         }
     }
-
-    return res;
 }
 
 bool HierarchicalStateMachine::Impl::determineTargetState(const PendingEventInfo& event,
@@ -1200,6 +1357,11 @@ bool HierarchicalStateMachine::Impl::determineTargetState(const PendingEventInfo
         isCorrectTransition = findTransitionTarget(fromState, event.id, event.getArgs(), false, outMatchingTransitions);
 
         if (false == isCorrectTransition) {
+            // transitions exist for this event, but none of them passed its condition
+            if (mTransitionsByEvent.end() != mTransitionsByEvent.find(std::make_pair(fromState, event.id))) {
+                markEventFailure(event, TransitionFailureReason::CONDITION_FAILED);
+            }
+
             HSM_TRACE_WARNING("no suitable transition from state <%s> with event <%s>",
                               getStateName(fromState).c_str(),
                               getEventName(event.id).c_str());
@@ -1347,6 +1509,12 @@ bool HierarchicalStateMachine::Impl::processHistoryTransition(const PendingEvent
                         itHistoryData->second.previousActiveStates.size());
 
         if (itHistoryData->second.previousActiveStates.empty() == false) {
+            // keep the record so that it could be restored if the transition is cancelled later
+            // cppcheck-suppress misra-c2012-14.4 ; false-positive. std::shared_ptr has a bool() operator
+            if (event.rollback) {
+                event.rollback->historyBackup.emplace_back(destinationState, itHistoryData->second.previousActiveStates);
+            }
+
             transitionToPreviousActiveStates(itHistoryData->second.previousActiveStates, event, destinationState);
         } else {
             transitionToDefaultHistoryState(itHistoryData->second.defaultTarget,
@@ -1511,6 +1679,11 @@ HsmEventStatus HierarchicalStateMachine::Impl::handleSingleTransition(const Stat
     // determine target state based on current transition
     isCorrectTransition = determineTargetState(event, fromState, matchingTransitions);
 
+    // self-transitions are executed before regular transitions, regardless of registration order
+    (void)std::stable_partition(matchingTransitions.begin(), matchingTransitions.end(), [](const TransitionInfo& info) {
+        return (info.fromState == info.destinationState);
+    });
+
     // handle transition if it passed validation and has a target state
     if (true == isCorrectTransition) {
         bool isExitAllowed = true;
@@ -1526,14 +1699,31 @@ HsmEventStatus HierarchicalStateMachine::Impl::handleSingleTransition(const Stat
 
         // proceed if transition was not blocked during state exit
         if (true == isExitAllowed) {
+            bool restoreExitedStates = false;
+
             for (const TransitionInfo& curTransition : matchingTransitions) {
                 // everything except internal self-transitions
                 if ((curTransition.fromState != curTransition.destinationState) ||
                     (TransitionType::EXTERNAL_TRANSITION == curTransition.transitionType)) {
-                    res = processExternalTransition(event, fromState, curTransition, exitedStates);
+                    res = processExternalTransition(event, fromState, curTransition, exitedStates, restoreExitedStates);
+                }
+            }
+
+            // restore source states if at least one transition was cancelled by an entry callback
+            if (true == restoreExitedStates) {
+                markEventFailure(event, TransitionFailureReason::CANCELED_BY_ENTRY);
+
+                for (const StateID_t& curState : exitedStates) {
+                    if (false == isStateActive(curState)) {
+                        // to prevent infinite loops we don't allow state to cancel transition
+                        (void)onStateEntering(curState, VariantVector_t());
+                        (void)addActiveState(curState);
+                        onStateChanged(curState, VariantVector_t());
+                    }
                 }
             }
         } else {
+            markEventFailure(event, TransitionFailureReason::CANCELED_BY_EXIT);
             res = HsmEventStatus::CANCELED;
         }
     }
@@ -1806,9 +1996,7 @@ void HierarchicalStateMachine::Impl::dumpActiveStates() {
 
 std::string HierarchicalStateMachine::Impl::getStateName(const StateID_t state) {
     std::string res;
-  #ifndef HSM_DISABLE_THREADSAFETY
     LockGuard lk(mParentSync);
-  #endif
 
     if (nullptr != mParent) {
         res = mParent->getStateName(state);
@@ -1819,9 +2007,7 @@ std::string HierarchicalStateMachine::Impl::getStateName(const StateID_t state) 
 
 std::string HierarchicalStateMachine::Impl::getEventName(const EventID_t event) {
     std::string res;
-  #ifndef HSM_DISABLE_THREADSAFETY
     LockGuard lk(mParentSync);
-  #endif
 
     if (nullptr != mParent) {
         res = mParent->getEventName(event);

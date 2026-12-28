@@ -179,12 +179,25 @@ private:
      */
     HsmEventStatus doTransition(const PendingEventInfo& event);
 
+    /// @requirement HSMCPP.SWR_HSM_049, HSMCPP.SWR_HSM_161
+    void markEventFailure(const PendingEventInfo& event, const TransitionFailureReason reason);
+
+    /**
+     * @details Reports the outcome of an event after its last dispatch step was processed: notifies the failed
+     * transition callback and unblocks a synchronous caller. An event fails if no transition was executed or if
+     * at least one of its transitions was cancelled.
+     *
+     * @requirement HSMCPP.SWR_HSM_046, HSMCPP.SWR_HSM_049, HSMCPP.SWR_HSM_161
+     */
+    void completeEvent(PendingEventInfo& event);
+
     /// @requirement HSMCPP.SWR_HSM_054, HSMCPP.SWR_HSM_056, HSMCPP.SWR_HSM_027, HSMCPP.SWR_HSM_028, HSMCPP.SWR_HSM_030,
-    /// HSMCPP.SWR_HSM_031
+    /// HSMCPP.SWR_HSM_031, HSMCPP.SWR_HSM_160
     HsmEventStatus processExternalTransition(const PendingEventInfo& event,
                                              const StateID_t fromState,
                                              const TransitionInfo& curTransition,
-                                             const std::list<StateID_t>& exitedStates);
+                                             const std::list<StateID_t>& exitedStates,
+                                             bool& outRestoreExitedStates);
     /**
      * @details Selects the matching transition(s) for the current event and
      * transition behavior (regular/entrypoint/forced).
@@ -200,6 +213,15 @@ private:
     bool executeExitTransition(const PendingEventInfo& event,
                                const std::list<TransitionInfo>& matchingTransitions,
                                std::list<StateID_t>& outExitedStates);
+
+    /**
+     * @details Cancels a transition chain (composite entry, history restoration) after one of its later steps was
+     * rejected by an entry callback: exits states activated by the chain, restores consumed history records and
+     * re-enters the exited source states.
+     *
+     * @requirement HSMCPP.SWR_HSM_056, HSMCPP.SWR_HSM_135, HSMCPP.SWR_HSM_160
+     */
+    void rollbackTransition(TransitionRollbackInfo& rollback);
 
     /// @requirement HSMCPP.SWR_HSM_136, HSMCPP.SWR_HSM_137
     bool processHistoryTransition(const PendingEventInfo& event, const StateID_t destinationState);
@@ -313,13 +335,11 @@ private:
     std::list<StateID_t> mTopLevelStates;  // list of states which are not substates and dont have substates of their own
 #endif
 
-#ifndef HSM_DISABLE_THREADSAFETY
     AtomicFlag mIsDispatching;
     Mutex mEventsSync;
   #if !defined(HSM_DISABLE_DEBUG_TRACES)
     Mutex mParentSync;
   #endif
-#endif  // HSM_DISABLE_THREADSAFETY
 
 #ifdef HSMBUILD_DEBUGGING
     std::filebuf mHsmLogFile;

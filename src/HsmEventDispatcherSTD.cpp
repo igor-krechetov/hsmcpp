@@ -30,8 +30,24 @@ std::shared_ptr<HsmEventDispatcherSTD> HsmEventDispatcherSTD::create(const size_
 }
 
 bool HsmEventDispatcherSTD::deleteSafe() {
-    // NOTE: just delete the instance. Calling destructor from any thread is safe
-    return true;
+    bool result = true;
+    const std::thread::id currentThread = std::this_thread::get_id();
+
+    if ((currentThread == mDispatcherThread.get_id()) || (currentThread == mTimersThread.get_id())) {
+        // NOTE: the last reference was released from one of the dispatcher's own threads. The destructor joins these
+        //       threads, so deleting here would make a thread join itself (std::system_error). Delete the instance from a
+        //       helper thread instead: the destructor will wait until the current thread leaves the dispatcher code, so
+        //       members are not destroyed while still in use.
+        std::thread([this]() {
+            // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): instance ownership was handed over by handleDelete()
+            delete this;
+        }).detach();
+        result = false;
+    } else {
+        // NOTE: calling destructor from any other thread is safe
+    }
+
+    return result;
 }
 
 void HsmEventDispatcherSTD::emitEvent(const HandlerID_t handlerID) {

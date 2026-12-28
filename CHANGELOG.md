@@ -1,6 +1,10 @@
 # Changelog
 All notable changes to project will be documented in this file.
 
+## [1.2.2] - 2026-12-28
+### Fixed
+- Issue #47: `HsmEventDispatcherSTD` no longer terminates the process with `std::system_error` ("Resource deadlock avoided") when the last reference to the dispatcher is released from its own event or timers thread. In that case the dispatcher is now destroyed from a helper thread, so the destructor never joins the calling thread.
+
 ## [1.2.1] - 2026-12-28
 ### Fixed
 - Trace logging (`HSM_TRACE_*`) now works on Windows: thread and process IDs are obtained through the Windows API instead of POSIX `syscall()`/`getpid()` (https://github.com/igor-krechetov/hsmcpp/pull/14).

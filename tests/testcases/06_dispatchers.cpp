@@ -1,6 +1,8 @@
 // Copyright (C) 2021 Ihor Krechetov
 // Distributed under MIT license. See file LICENSE for details
 #include <chrono>
+#include <condition_variable>
+#include <mutex>
 #include <thread>
 
 #include "TestsCommon.hpp"
@@ -395,6 +397,63 @@ TEST(dispatchers, create_hsm_from_callback) {
 
     EXPECT_TRUE(hsm2InitResult);
 }
+
+#ifdef TEST_HSM_STD
+TEST(dispatchers, release_last_reference_on_dispatcher_thread) {
+    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_010");
+    TEST_DESCRIPTION("check that releasing the last reference to STD dispatcher from its own event thread does not "
+                     "try to join the thread from itself (issue #47)");
+
+    //-------------------------------------------
+    // PRECONDITIONS
+    struct SharedState {
+        std::mutex sync;
+        std::condition_variable cv;
+        bool mainReleased = false;
+        bool handlerFinished = false;
+        std::shared_ptr<hsmcpp::HsmEventDispatcherSTD> threadRef;
+    };
+    auto state = std::make_shared<SharedState>();
+    std::shared_ptr<hsmcpp::HsmEventDispatcherSTD> dispatcher = hsmcpp::HsmEventDispatcherSTD::create();
+
+    state->threadRef = dispatcher;
+
+    const HandlerID_t handlerID = dispatcher->registerEventHandler([state]() {
+        std::unique_lock<std::mutex> lk(state->sync);
+
+        // wait until the test thread dropped its reference, so ours is the last one
+        state->cv.wait(lk, [&]() { return state->mainReleased; });
+        lk.unlock();
+
+        // destroys the dispatcher on its own event thread
+        state->threadRef.reset();
+
+        lk.lock();
+        state->handlerFinished = true;
+        state->cv.notify_all();
+        return true;
+    });
+
+    ASSERT_TRUE(dispatcher->start());
+
+    //-------------------------------------------
+    // ACTIONS
+    dispatcher->emitEvent(handlerID);
+    dispatcher.reset();
+
+    {
+        std::lock_guard<std::mutex> lk(state->sync);
+        state->mainReleased = true;
+    }
+    state->cv.notify_all();
+
+    //-------------------------------------------
+    // VALIDATION
+    // NOTE: without the fix process is terminated with std::system_error (Resource deadlock avoided)
+    std::unique_lock<std::mutex> lk(state->sync);
+    EXPECT_TRUE(state->cv.wait_for(lk, std::chrono::milliseconds(2000), [&]() { return state->handlerFinished; }));
+}
+#endif  // TEST_HSM_STD
 
 TEST(dispatchers, instance_ownership) {
     TEST_REQUIREMENTS("HSMCPP.SWR_HSM_010");

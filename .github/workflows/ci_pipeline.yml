@@ -30,6 +30,7 @@ jobs:
       install_glibmm: 'ON'
       build_tests: 'ON'
       package: false
+      install_check_script: scripts/build/install_check.py
 
   # --------------------------------------------------------
   # Build and test the key combinations of build options (thread-safety, structure validation,

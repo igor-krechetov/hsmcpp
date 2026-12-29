@@ -54,9 +54,6 @@ if (HSMBUILD_DISPATCHER_QT)
 
     target_include_directories(${HSM_LIBRARY_NAME}_qt PUBLIC ${QtCore_INCLUDE_DIRS})
 
-    if (NOT WIN32)
-        target_compile_options(${HSM_LIBRARY_NAME}_qt PUBLIC "-fPIC")
-    endif()
 
     set(CMAKE_AUTOMOC OFF)
     set(CMAKE_AUTORCC OFF)

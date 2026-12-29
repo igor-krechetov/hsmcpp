@@ -3,7 +3,7 @@
 cmake_minimum_required(VERSION 3.16)
 project(hsmcpp)
 
-set(PROJECT_VERSION "1.2.2")
+set(PROJECT_VERSION "1.2.3")
 set(PROJECT_DESCRIPTION "C++ library for hierarchical state machines / finite state machines. Provides a code-free visual approach for defining state machine logic using GUI editors with automatic code and diagram generation. Check out https://hsmcpp.readthedocs.io for detailed documentation.")
 set(CMAKE_VERBOSE_MAKEFILE OFF)
 
@@ -13,10 +13,7 @@ list(GET VERSION_LIST 0 PROJECT_VERSION_MAJOR)
 list(GET VERSION_LIST 1 PROJECT_VERSION_MINOR)
 list(GET VERSION_LIST 2 PROJECT_VERSION_MICRO)
 
-# HSMCPP requires at least C++11 support
-set(CMAKE_CXX_STANDARD 11)
-set(CMAKE_CXX_STANDARD_REQUIRED True)
-set(CMAKE_CXX_EXTENSIONS OFF)
+# NOTE: HSMCPP requires at least C++11 support.
 
 set(HSMBUILD_TARGET "library" CACHE STRING "Desired build output. Possible values: library, platformio, arduinoide")
 
@@ -33,6 +30,7 @@ option(HSMBUILD_TESTS "Build unittests" ON)
 option(HSMBUILD_EXAMPLES "Build examples" ON)
 option(HSMBUILD_CODECOVERAGE "Build with code coverage" OFF)
 option(HSMBUILD_CLANGTIDY "Enable validation with clang-tidy-15 (if available)" OFF)
+option(HSMBUILD_PIC "Build libraries as position independent code (-fPIC)" ON)
 
 set(HSMBUILD_PLATFORM "posix" CACHE STRING "Specifies target platform. Possible values: posix, windows, freertos, arduino, qnx")
 set(HSMBUILD_FREERTOS_ROOT "" CACHE STRING "FreeRTOS sources root folder")
@@ -274,13 +272,12 @@ elseif (HSMBUILD_TARGET STREQUAL "library")
     endif()
 
     add_definitions(${HSM_DEFINITIONS_BASE})
+    # applies to all libraries created below (core and dispatchers)
+    set(CMAKE_POSITION_INDEPENDENT_CODE ${HSMBUILD_PIC})
     add_library(${HSM_LIBRARY_NAME} STATIC ${LIBRARY_SRC})
     include_directories(${CMAKE_CURRENT_SOURCE_DIR}/include)
     target_include_directories(${HSM_LIBRARY_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include
                                                            ${CMAKE_CURRENT_SOURCE_DIR}/include/hsmcpp/os)
-    if (NOT WIN32)
-        target_compile_options(${HSM_LIBRARY_NAME} PUBLIC "-fPIC")
-    endif()
 
     # =============================================
     # Platform Environment
@@ -294,11 +291,7 @@ elseif (HSMBUILD_TARGET STREQUAL "library")
     # =============================================
     # Export variables
     set(HSMCPP_DEFINITIONS ${HSM_DEFINITIONS_BASE} CACHE STRING "" FORCE)
-    if (NOT WIN32)
-        set(HSMCPP_CXX_FLAGS "-fPIC" CACHE STRING "" FORCE)
-    else()
-        set(HSMCPP_CXX_FLAGS "" CACHE STRING "" FORCE)
-    endif()
+    set(HSMCPP_CXX_FLAGS "" CACHE STRING "" FORCE)
 
     set(HSMCPP_LIB ${HSM_LIBRARY_NAME} CACHE STRING "" FORCE)
     set(HSMCPP_INCLUDE ${CMAKE_CURRENT_SOURCE_DIR}/include CACHE STRING "" FORCE)

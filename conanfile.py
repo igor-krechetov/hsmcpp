@@ -1,86 +1,61 @@
+# NOTE: based on the recipe maintained in conan-center-index (recipes/hsmcpp/all/conanfile.py).
+#       Deviations (keep them minimal to be able to sync both files):
+#         - sources are taken from this repository instead of conandata.yml (see set_version() and export_sources())
+#         - test_package_folder points to tests/conan_test_package
+#         - package_info() does not hardcode compile definitions: CMake defaults are used
 from conan import ConanFile
-from conan.errors import ConanInvalidConfiguration
-from conan.tools.cmake import CMake, CMakeDeps, CMakeToolchain, cmake_layout
-from conan.tools.files import copy
+from conan.tools.build import check_min_cppstd
+from conan.tools.cmake import CMake, CMakeToolchain, cmake_layout
+from conan.tools.files import copy, load, rmdir, rm
 import os
+import re
+
+
+required_conan_version = ">=2.1"
 
 
 class HsmcppConan(ConanFile):
     name = "hsmcpp"
-    version = "1.2.2"
-    package_type = "library"
-
-    description = "C++ library for hierarchical/finite state machines"
+    package_type = "static-library"
+    description = "C++ based Hierarchical / Finite State Machine library oriented for embedded and RTOS systems"
     license = "MIT"
     url = "https://github.com/igor-krechetov/hsmcpp"
-    homepage = "https://hsmcpp.readthedocs.io"
-    topics = ("fsm", "hsm", "state-machine", "embedded", "scxml")
-
+    homepage = "https://github.com/igor-krechetov/hsmcpp"
+    topics = ("fsm", "hsm", "state-machine", "hierarchical", "embedded", "scxml")
     settings = "os", "compiler", "build_type", "arch"
+    options = {"fPIC": [True, False]}
+    default_options = {"fPIC": True}
+    implements = ["auto_shared_fpic"]
+    test_package_folder = "tests/conan_test_package"
 
-    options = {
-        "shared": [True, False],
-        "fPIC": [True, False],
-        "with_std_dispatcher": [True, False],
-        "enable_thread_safety": [True, False],
-        "enable_debugging": [True, False],
-        "enable_structure_validation": [True, False],
-        "enable_verbose_logging": [True, False],
-    }
-    default_options = {
-        "shared": False,
-        "fPIC": True,
-        "with_std_dispatcher": True,
-        "enable_thread_safety": True,
-        "enable_debugging": True,
-        "enable_structure_validation": True,
-        "enable_verbose_logging": False,
-    }
+    def set_version(self):
+        # single source of truth is PROJECT_VERSION in CMakeLists.txt
+        if not self.version:
+            content = load(self, os.path.join(self.recipe_folder, "CMakeLists.txt"))
+            self.version = re.search(r'set\(PROJECT_VERSION "([^"]+)"\)', content).group(1)
 
-    exports_sources = (
-        "CMakeLists.txt",
-        "version.in",
-        "LICENSE",
-        "cmake/*",
-        "include/*",
-        "src/*",
-        "tools/*",
-        "pkgconfig/*",
-    )
-
-    def config_options(self):
-        if self.settings.os == "Windows":
-            del self.options.fPIC
+    def export_sources(self):
+        for item in ["CMakeLists.txt", "version.in", "LICENSE"]:
+            copy(self, item, src=self.recipe_folder, dst=self.export_sources_folder)
+        for folder in ["cmake", "include", "src", "tools", "pkgconfig"]:
+            copy(self, "*", src=os.path.join(self.recipe_folder, folder), dst=os.path.join(self.export_sources_folder, folder))
 
     def layout(self):
         cmake_layout(self)
 
     def validate(self):
-        if self.options.shared:
-            raise ConanInvalidConfiguration("hsmcpp Conan recipe currently supports static library packaging only (shared=False).")
+        check_min_cppstd(self, 11)
 
     def generate(self):
         tc = CMakeToolchain(self)
-        tc.variables["HSMBUILD_TARGET"] = "library"
-        tc.variables["HSMBUILD_PLATFORM"] = self._get_hsmbuild_platform()
-        tc.variables["HSMBUILD_TESTS"] = "OFF"
-        tc.variables["HSMBUILD_EXAMPLES"] = "OFF"
-        tc.variables["HSMBUILD_DISPATCHER_STD"] = "ON" if self.options.with_std_dispatcher else "OFF"
-        tc.variables["HSMBUILD_THREAD_SAFETY"] = "ON" if self.options.enable_thread_safety else "OFF"
-        tc.variables["HSMBUILD_DEBUGGING"] = "ON" if self.options.enable_debugging else "OFF"
-        tc.variables["HSMBUILD_STRUCTURE_VALIDATION"] = "ON" if self.options.enable_structure_validation else "OFF"
-        tc.variables["HSMBUILD_VERBOSE"] = "ON" if self.options.enable_verbose_logging else "OFF"
+        tc.cache_variables["HSMBUILD_TARGET"] = "library"
+        tc.cache_variables["HSMBUILD_PLATFORM"] = "windows" if self.settings.os == "Windows" else "posix"
+        tc.cache_variables["HSMBUILD_TESTS"] = False
+        tc.cache_variables["HSMBUILD_EXAMPLES"] = False
+        tc.cache_variables["HSMBUILD_DEBUGGING"] = False
+        tc.cache_variables["HSMBUILD_DISPATCHER_STD"] = True
+        tc.cache_variables["HSMBUILD_PIC"] = bool(self.options.get_safe("fPIC", True))
         tc.generate()
-
-        deps = CMakeDeps(self)
-        deps.generate()
-
-    def _get_hsmbuild_platform(self):
-        if str(self.settings.os) == "Windows":
-            return "windows"
-
-        # Linux/FreeBSD/QNX(Neutrino) and other POSIX-like targets.
-        return "posix"
 
     def build(self):
         cmake = CMake(self)
@@ -88,21 +63,20 @@ class HsmcppConan(ConanFile):
         cmake.build()
 
     def package(self):
+        copy(self, "LICENSE", src=self.source_folder, dst=os.path.join(self.package_folder, "licenses"))
         cmake = CMake(self)
         cmake.install()
-
-        copy(self, "LICENSE", src=self.source_folder, dst=os.path.join(self.package_folder, "licenses"))
+        rmdir(self, os.path.join(self.package_folder, "lib", "pkgconfig"))
+        rm(self, "*", os.path.join(self.package_folder, "lib", "cmake", "hsmcpp"), excludes="scxml2gen*")
 
     def package_info(self):
-        self.cpp_info.libs = []
+        # INFO: generateHsm() CMake macro
+        self.cpp_info.builddirs.append(os.path.join("lib", "cmake", "hsmcpp", "scxml2gen"))
+        self.cpp_info.set_property("cmake_build_modules", [os.path.join("lib", "cmake", "hsmcpp", "scxml2gen", "CMakeLists.txt")])
 
-        if self.options.with_std_dispatcher:
-            self.cpp_info.libs.append("hsmcpp_std")
+        self.cpp_info.components["core"].libs = ["hsmcpp"]
+        if self.settings.os in ["Linux", "FreeBSD"]:
+            self.cpp_info.components["core"].system_libs.append("pthread")
 
-        self.cpp_info.libs.append("hsmcpp")
-
-        if str(self.settings.os) in ["Linux", "FreeBSD", "Neutrino"]:
-            self.cpp_info.system_libs.append("pthread")
-
-        self.cpp_info.set_property("cmake_file_name", "hsmcpp")
-        self.cpp_info.set_property("cmake_target_name", "hsmcpp::hsmcpp")
+        self.cpp_info.components["std"].libs = ["hsmcpp_std"]
+        self.cpp_info.components["std"].requires = ["core"]

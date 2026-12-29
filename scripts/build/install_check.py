@@ -46,7 +46,7 @@ def main():
         prefix = Path(tmp) / "prefix"
         build_dir.mkdir(parents=True)
 
-        # same selection as conanfile.py (_get_hsmbuild_platform)
+        # same selection as conanfile.py (generate())
         platform = "windows" if sys.platform == "win32" else "posix"
 
         steps = [

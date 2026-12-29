@@ -1,5 +1,5 @@
 [requires]
-hsmcpp/1.0.2
+hsmcpp/1.2.2
 
 [generators]
 CMakeDeps

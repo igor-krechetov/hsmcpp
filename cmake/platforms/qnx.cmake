@@ -1,7 +1,7 @@
 add_definitions(-DPLATFORM_POSIX=1)
 add_definitions(-DPLATFORM_QNX=1)
 
-# The top-level CMakeLists sets CMAKE_CXX_EXTENSIONS OFF, so QCC compiles in strict
+# When CMAKE_CXX_EXTENSIONS is OFF (as in CI builds), QCC compiles in strict
 # ISO mode (-std=c++NN rather than -std=gnu++NN). In that mode the QNX C library does
 # not implicitly enable its POSIX/QNX extensions, so declarations such as sigfillset(),
 # pthread_sigmask() and access() are #if-gated out of <signal.h>/<unistd.h> even though

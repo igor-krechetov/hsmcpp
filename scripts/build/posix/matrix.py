@@ -44,7 +44,9 @@ class Config:
         # tests ON / examples OFF first, so a configuration can override them
         opts = {"HSMBUILD_EXAMPLES": "OFF", "HSMBUILD_TESTS": "ON"}
         opts.update(self.options)
-        return [f"-DCMAKE_BUILD_TYPE={self.build_type}"] + [f"-D{k}={v}" for k, v in opts.items()]
+        # the library does not enforce a C++ standard itself: always verify that C++11 is enough
+        std_args = ["-DCMAKE_CXX_STANDARD=11", "-DCMAKE_CXX_STANDARD_REQUIRED=ON", "-DCMAKE_CXX_EXTENSIONS=OFF"]
+        return [f"-DCMAKE_BUILD_TYPE={self.build_type}"] + std_args + [f"-D{k}={v}" for k, v in opts.items()]
 
     @property
     def runs_tests(self):

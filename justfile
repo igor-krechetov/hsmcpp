@@ -29,7 +29,9 @@ configure mode="default":
     export PATH=$PATH:~/Qt/6.8.3/gcc_64/bin
     mkdir -p {{BUILD_DIR}}
     cd {{BUILD_DIR}}
-    cmake_args=(-DCMAKE_BUILD_TYPE=Debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_INSTALL_PREFIX=/usr)
+    # the library does not enforce a C++ standard itself: always verify that C++11 is enough
+    cmake_args=(-DCMAKE_BUILD_TYPE=Debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_INSTALL_PREFIX=/usr \
+                -DCMAKE_CXX_STANDARD=11 -DCMAKE_CXX_STANDARD_REQUIRED=ON -DCMAKE_CXX_EXTENSIONS=OFF)
     case "{{mode}}" in
         default)
             ;;

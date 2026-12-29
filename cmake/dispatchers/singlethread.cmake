@@ -3,9 +3,6 @@ if (HSMBUILD_DISPATCHER_SINGLETHREAD)
     add_definitions(-DHSM_BUILD_HSMBUILD_DISPATCHER_SINGLETHREAD)
     add_library(${HSM_LIBRARY_NAME}_singlethread STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/HsmEventDispatcherSingleThread.cpp)
 
-    if (NOT WIN32)
-        target_compile_options(${HSM_LIBRARY_NAME}_singlethread PUBLIC "-fPIC")
-    endif()
 
     # Export variables
     # NOTE: no -pthread here. This dispatcher owns no worker thread; it is driven by the

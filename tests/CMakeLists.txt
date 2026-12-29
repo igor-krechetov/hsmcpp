@@ -186,9 +186,6 @@ if (HSMBUILD_DISPATCHER_SINGLETHREAD)
     target_compile_definitions(${HSM_ST_NOTS_LIB} PRIVATE ${HSMCPP_DEFINITIONS})
     target_include_directories(${HSM_ST_NOTS_LIB} PUBLIC ${CMAKE_SOURCE_DIR}/include
                                PRIVATE ${CMAKE_SOURCE_DIR}/include/hsmcpp/os ${CMAKE_BINARY_DIR})
-    if (NOT WIN32)
-        target_compile_options(${HSM_ST_NOTS_LIB} PUBLIC "-fPIC")
-    endif()
 
     set(TEST_BIN_SINGLETHREAD_INLINE ${TEST_BIN_NAME_TEMPLATE}SingleThreadInline)
 

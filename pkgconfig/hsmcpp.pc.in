@@ -9,4 +9,4 @@ Version: @PROJECT_VERSION@
 
 Requires:
 Libs: -L${libdir} -lhsmcpp
-Cflags: -fPIC -I${includedir}
+Cflags: -I${includedir}

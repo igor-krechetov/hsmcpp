@@ -1,6 +1,12 @@
 # Changelog
 All notable changes to project will be documented in this file.
 
+## [1.2.3] - 2026-12-29
+### Changed
+- The library no longer enforces a C++ standard (`CMAKE_CXX_STANDARD`) in CMake. C++11 compatibility is verified by CI and the `just` build commands, which configure with `-DCMAKE_CXX_STANDARD=11`.
+- Remove hardcoded `-fPIC`. Position independent code is controlled by the new `HSMBUILD_PIC` option (default `ON`, same behavior as before for the libraries).
+- Update `conanfile.py` to match ConanCenter recipe.
+
 ## [1.2.2] - 2026-12-28
 ### Fixed
 - Issue #47: `HsmEventDispatcherSTD` no longer terminates the process with `std::system_error` ("Resource deadlock avoided") when the last reference to the dispatcher is released from its own event or timers thread. In that case the dispatcher is now destroyed from a helper thread, so the destructor never joins the calling thread.

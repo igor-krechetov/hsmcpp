@@ -2,7 +2,7 @@
 
 Consolidated list of potential size and memory improvements for hsmcpp. None of the items
 are implemented unless the status says so. Measurement reports are in
-[MEMORY.md](MEMORY.md); items are collected here so that every platform shares one list.
+[MEMORY.md](https://github.com/igor-krechetov/hsmcpp/blob/main/doc/performance/MEMORY.md); items are collected here so that every platform shares one list.
 
 ## How to extend
 
@@ -16,10 +16,10 @@ platforms in the Platform column.
 
 | ID | Platform | Title | Estimated gain | Status | Source |
 |---|---|---|---|---|---|
-| PERF-001 | Arduino (ESP8266) | Make string handling optional | about 3-5 KB flash | proposed | [MEMORY.md](MEMORY.md#arduino-esp8266), measured 2026-12-30 |
-| PERF-002 | Arduino (ESP8266) | Replace `std::function` + `std::bind` callbacks | about 3-4 KB flash, less flash per callback signature | proposed | [MEMORY.md](MEMORY.md#arduino-esp8266), measured 2026-12-30 |
-| PERF-003 | Arduino (ESP8266) | Fixed-capacity containers instead of node-based containers | about 2 KB flash, most of the heap per element, no heap allocation after initialization | proposed | [MEMORY.md](MEMORY.md#arduino-esp8266), measured 2026-12-30 |
-| PERF-004 | Linux (relevant to all platforms) | Reduce per-transition allocations added in 1.2.0 (commit 3070d66, issue #43) | 6 allocations per transition (steady 15,000 -> 21,000 and payload 22,000 -> 28,000 allocations per 1000 transitions); higher `parallel_fanout` peak (+11% to +15%) | needs review | [MEMORY.md](MEMORY.md#linux), measured 2026-12-30 |
+| PERF-001 | Arduino (ESP8266) | Make string handling optional | about 3-5 KB flash | proposed | [memory_arduino_esp8266.md](https://github.com/igor-krechetov/hsmcpp/blob/main/doc/performance/memory_arduino_esp8266.md), measured 2026-12-30 |
+| PERF-002 | Arduino (ESP8266) | Replace `std::function` + `std::bind` callbacks | about 3-4 KB flash, less flash per callback signature | proposed | [memory_arduino_esp8266.md](https://github.com/igor-krechetov/hsmcpp/blob/main/doc/performance/memory_arduino_esp8266.md), measured 2026-12-30 |
+| PERF-003 | Arduino (ESP8266) | Fixed-capacity containers instead of node-based containers | about 2 KB flash, most of the heap per element, no heap allocation after initialization | proposed | [memory_arduino_esp8266.md](https://github.com/igor-krechetov/hsmcpp/blob/main/doc/performance/memory_arduino_esp8266.md), measured 2026-12-30 |
+| PERF-004 | Linux (relevant to all platforms) | Reduce per-transition allocations added in 1.2.0 (commit 3070d66, issue #43) | 6 allocations per transition (steady 15,000 -> 21,000 and payload 22,000 -> 28,000 allocations per 1000 transitions); higher `parallel_fanout` peak (+11% to +15%) | needs review | [memory_linux.md](https://github.com/igor-krechetov/hsmcpp/blob/main/doc/performance/memory_linux.md), measured 2026-12-30 |
 
 ## Details
 

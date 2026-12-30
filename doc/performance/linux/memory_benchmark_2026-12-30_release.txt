@@ -1,0 +1,90 @@
+hsmcpp heap usage (requested bytes, STD dispatcher)
+
+== flat_ring ==
+  n=10    dispatcher_bytes=728 exec_bytes=0 hsm_ctor_bytes=1104 init_bytes=320 leak_bytes=0 peak_bytes=5480 reg_allocs=20 reg_bytes=2640 total_bytes=4792
+  n=100   dispatcher_bytes=728 exec_bytes=0 hsm_ctor_bytes=1104 init_bytes=320 leak_bytes=0 peak_bytes=29240 reg_allocs=200 reg_bytes=26400 total_bytes=28552
+  n=1000  dispatcher_bytes=728 exec_bytes=0 hsm_ctor_bytes=1104 init_bytes=320 leak_bytes=0 peak_bytes=266840 reg_allocs=2000 reg_bytes=264000 total_bytes=266152
+  per-unit reg_bytes: 264.0 B
+  per-unit init_bytes: 0.0 B
+  per-unit exec_bytes: 0.0 B
+  per-unit total_bytes: 264.0 B
+
+== flat_ring_callbacks ==
+  n=10    dispatcher_bytes=728 exec_bytes=0 hsm_ctor_bytes=1104 init_bytes=320 leak_bytes=0 peak_bytes=7144 reg_allocs=70 reg_bytes=4240 total_bytes=6392
+  n=100   dispatcher_bytes=728 exec_bytes=0 hsm_ctor_bytes=1104 init_bytes=320 leak_bytes=0 peak_bytes=45304 reg_allocs=700 reg_bytes=42400 total_bytes=44552
+  n=1000  dispatcher_bytes=728 exec_bytes=0 hsm_ctor_bytes=1104 init_bytes=320 leak_bytes=0 peak_bytes=426904 reg_allocs=7000 reg_bytes=424000 total_bytes=426152
+  per-unit reg_bytes: 424.0 B
+  per-unit init_bytes: 0.0 B
+  per-unit exec_bytes: 0.0 B
+  per-unit total_bytes: 424.0 B
+
+== hierarchy_chain ==
+  n=20    dispatcher_bytes=728 exec_bytes=0 hsm_ctor_bytes=1104 init_bytes=776 leak_bytes=0 peak_bytes=8832 reg_allocs=58 reg_bytes=5152 total_bytes=7760
+  n=50    dispatcher_bytes=728 exec_bytes=0 hsm_ctor_bytes=1104 init_bytes=1496 leak_bytes=0 peak_bytes=18912 reg_allocs=148 reg_bytes=13072 total_bytes=16400
+  n=100   dispatcher_bytes=728 exec_bytes=0 hsm_ctor_bytes=1104 init_bytes=2696 leak_bytes=0 peak_bytes=35712 reg_allocs=298 reg_bytes=26272 total_bytes=30800
+  per-unit reg_bytes: 264.0 B
+  per-unit init_bytes: 24.0 B
+  per-unit exec_bytes: 0.0 B
+  per-unit total_bytes: 288.0 B
+
+== parallel_fanout ==
+  n=10    dispatcher_bytes=728 exec_bytes=216 hsm_ctor_bytes=1104 init_bytes=320 leak_bytes=0 peak_bytes=7264 reg_allocs=21 reg_bytes=2776 total_bytes=5144
+  n=50    dispatcher_bytes=728 exec_bytes=1176 hsm_ctor_bytes=1104 init_bytes=320 leak_bytes=0 peak_bytes=25504 reg_allocs=101 reg_bytes=13336 total_bytes=16664
+  n=100   dispatcher_bytes=728 exec_bytes=2376 hsm_ctor_bytes=1104 init_bytes=320 leak_bytes=0 peak_bytes=48304 reg_allocs=201 reg_bytes=26536 total_bytes=31064
+  per-unit reg_bytes: 264.0 B
+  per-unit init_bytes: 0.0 B
+  per-unit exec_bytes: 24.0 B
+  per-unit total_bytes: 288.0 B
+
+== history_groups ==
+  n=10    dispatcher_bytes=728 exec_bytes=24 hsm_ctor_bytes=1104 init_bytes=344 leak_bytes=0 peak_bytes=11440 reg_allocs=90 reg_bytes=8480 total_bytes=10680
+  n=50    dispatcher_bytes=728 exec_bytes=24 hsm_ctor_bytes=1104 init_bytes=344 leak_bytes=0 peak_bytes=45360 reg_allocs=450 reg_bytes=42400 total_bytes=44600
+  n=100   dispatcher_bytes=728 exec_bytes=24 hsm_ctor_bytes=1104 init_bytes=344 leak_bytes=0 peak_bytes=87760 reg_allocs=900 reg_bytes=84800 total_bytes=87000
+  per-unit reg_bytes: 848.0 B
+  per-unit init_bytes: 0.0 B
+  per-unit exec_bytes: 0.0 B
+  per-unit total_bytes: 848.0 B
+
+== runtime_steady ==
+  n=10    allocs_per_1000_transitions=21000 dispatcher_bytes=728 exec_bytes=0 hsm_ctor_bytes=1104 init_bytes=320 leak_bytes=0 peak_bytes=5545 reg_allocs=20 reg_bytes=2640 steady_growth_bytes=0 total_bytes=4792
+  n=100   allocs_per_1000_transitions=21000 dispatcher_bytes=728 exec_bytes=0 hsm_ctor_bytes=1104 init_bytes=320 leak_bytes=0 peak_bytes=29305 reg_allocs=200 reg_bytes=26400 steady_growth_bytes=0 total_bytes=28552
+  per-unit reg_bytes: 264.0 B
+  per-unit init_bytes: 0.0 B
+  per-unit exec_bytes: 0.0 B
+  per-unit total_bytes: 264.0 B
+
+== runtime_payload ==
+  n=10    allocs_per_1000_transitions=28076 dispatcher_bytes=728 exec_bytes=0 hsm_ctor_bytes=1104 init_bytes=320 leak_bytes=0 peak_bytes=6251 reg_allocs=20 reg_bytes=2640 steady_growth_bytes=0 total_bytes=4792
+  n=100   allocs_per_1000_transitions=28010 dispatcher_bytes=728 exec_bytes=0 hsm_ctor_bytes=1104 init_bytes=320 leak_bytes=0 peak_bytes=30059 reg_allocs=200 reg_bytes=26400 steady_growth_bytes=0 total_bytes=28552
+  per-unit reg_bytes: 264.0 B
+  per-unit init_bytes: 0.0 B
+  per-unit exec_bytes: 0.0 B
+  per-unit total_bytes: 264.0 B
+
+== operation cost (steady state, average of 20 runs; STD dispatcher thread included) ==
+  simple transition        A -> B                      allocs=21   requested=992    B  retained=0    B  peak=688    B
+  simple transition        B -> A                      allocs=21   requested=992    B  retained=0    B  peak=688    B
+  into composite           A -> P (enters substate C1) allocs=35   requested=1632   B  retained=24   B  peak=856    B
+  out of composite         P/C1 -> A                   allocs=26   requested=1112   B  retained=-24  B  peak=784    B
+  cancelled, from composite  P/C1 -> X (X rejects entry) allocs=22   requested=944    B  retained=0    B  peak=680    B
+  cancelled, from composite  P/C1 -> R (R rejects entry) allocs=22   requested=944    B  retained=0    B  peak=680    B
+  (after cancellations C1 still active: yes)
+  cancelled, into composite  A -> Q (entry child rejects) allocs=33   requested=1584   B  retained=0    B  peak=856    B
+
+== HSM size table (flat machine, N states, 2N transitions: ring forward + backward) ==
+
+-- no callbacks --
+  states  trans | reg_bytes   allocs    init_B |   total_B    peak_B |    B/state
+       3      6 |      1176        9       320 |      3328      4016 |       1109
+      10     20 |      3920       30       320 |      6072      6760 |        607
+      50    100 |     19600      150       320 |     21752     22440 |        435
+     100    200 |     39200      300       320 |     41352     42040 |        413
+
+-- with 3 state callbacks + 1 transition callback per state (32 B captures) --
+  states  trans | reg_bytes   allocs    init_B |   total_B    peak_B |    B/state
+       3      6 |      1656       24       320 |      3808      4528 |       1269
+      10     20 |      5520       80       320 |      7672      8392 |        767
+      50    100 |     27600      400       320 |     29752     30472 |        595
+     100    200 |     55200      800       320 |     57352     58072 |        573
+
+  fixed cost: dispatcher 728 B + empty HSM 1104 B (see per-scenario output above); total_B includes them (hence the high B/state for tiny machines).

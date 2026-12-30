@@ -6,6 +6,6 @@
 
 #define HSMCPP_MAJOR_VERSION    (1)
 #define HSMCPP_MINOR_VERSION    (2)
-#define HSMCPP_MICRO_VERSION    (3)
+#define HSMCPP_MICRO_VERSION    (4)
 
 #endif // HSMCPP_VERSION_HPP

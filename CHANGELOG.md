@@ -1,6 +1,14 @@
 # Changelog
 All notable changes to project will be documented in this file.
 
+## [1.2.4] - 2026-12-30
+### Changed
+- Arduino examples build for ESP8266, ESP32 and Raspberry Pi Pico.
+
+### Fixed
+- Build error on ESP32 and other targets where `int32_t` is `long`.
+- `-Wparentheses` warning in `hasActiveChildren()`.
+
 ## [1.2.3] - 2026-12-29
 ### Changed
 - The library no longer enforces a C++ standard (`CMAKE_CXX_STANDARD`) in CMake. C++11 compatibility is verified by CI and the `just` build commands, which configure with `-DCMAKE_CXX_STANDARD=11`.

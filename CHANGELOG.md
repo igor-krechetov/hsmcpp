@@ -1,12 +1,13 @@
 # Changelog
 All notable changes to project will be documented in this file.
 
-## [Unreleased]
+## [1.2.4] - 2026-12-30
 ### Changed
-- Arduino examples now build for ESP8266 (`d1_mini`), ESP32 (`esp32dev`) and Raspberry Pi Pico (`pico`), and CI compiles them for all three.
+- Arduino examples build for ESP8266, ESP32 and Raspberry Pi Pico.
 
 ### Fixed
-- Build error on ESP32 (found with arduino-esp32 4.0.0): the definition of `HsmEventDispatcherBase::getNextHandlerID()` returned `int` instead of `HandlerID_t`. On toolchains where `int32_t` is `long`, such as `xtensa-esp-elf`, the definition did not match the declaration.
+- Build error on ESP32 and other targets where `int32_t` is `long`.
+- `-Wparentheses` warning in `hasActiveChildren()`.
 
 ## [1.2.3] - 2026-12-29
 ### Changed

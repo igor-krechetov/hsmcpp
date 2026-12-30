@@ -9,8 +9,7 @@ word sizes and measurement methods.
 | Arduino (ESP8266, NodeMCU v3) | 2026-12-30, hsmcpp 1.2.3 | real hardware, flash/RAM from the linker, heap from `ESP.getFreeHeap()` | [Arduino (ESP8266)](#arduino-esp8266) |
 | Linux (x86-64, STD dispatcher) | 2026-12-30, hsmcpp 1.2.3 + unreleased | `tests/memory/memory_benchmark`, requested heap bytes | [Linux](#linux) |
 
-Potential improvements are not part of this report. They are collected in
-[BACKLOG.md](BACKLOG.md).
+Potential improvements: [BACKLOG.md](BACKLOG.md).
 
 ## Arduino (ESP8266)
 
@@ -134,8 +133,10 @@ Potential improvements found during this analysis are tracked in [BACKLOG.md](BA
 ## Linux
 
 Heap usage of hsmcpp with the STD dispatcher, measured on 2026-12-30 with
-`tests/memory/memory_benchmark`. The full output is in
-[linux/memory_benchmark_2026-12-30.txt](linux/memory_benchmark_2026-12-30.txt).
+`tests/memory/memory_benchmark`, in Release and in Debug mode. The tables below are the
+Release run; the full output of both runs is in
+[linux/memory_benchmark_2026-12-30_release.txt](linux/memory_benchmark_2026-12-30_release.txt) and
+[linux/memory_benchmark_2026-12-30_debug.txt](linux/memory_benchmark_2026-12-30_debug.txt).
 
 ### Setup
 
@@ -143,16 +144,31 @@ Heap usage of hsmcpp with the STD dispatcher, measured on 2026-12-30 with
 |---|---|
 | OS | Ubuntu 22.04.5 LTS, kernel 6.8.0-163-generic, x86-64 |
 | Compiler | g++ 11.4.0, libstdc++ |
-| Build | `just build` (CMake build type Debug, `-DCMAKE_CXX_STANDARD=11`), default options |
+| Build | Release (`-O3`) and Debug, `-DCMAKE_CXX_STANDARD=11`, default options |
 | Dispatcher | `HsmEventDispatcherSTD` (own thread) |
 | hsmcpp | 1.2.3 plus the unreleased `tests/memory` benchmark (branch `doc/memory-report`) |
 | Command | `build/tests/memory/memory_benchmark` (the `just memory` recipe runs the same binary with `--check tests/memory/baseline.txt`) |
+| Release build | the `justfile` hardcodes `-DCMAKE_BUILD_TYPE=Debug` and has no build-type variable, so a copy of it with `Release` was used: `just --justfile <copy> --working-directory . build` |
 
 **Method.** `AllocTracker.cpp` replaces the global `operator new/delete` and counts the
 bytes the program *requests*. This covers all threads, including the dispatcher thread,
 ignores allocator rounding and fragmentation, and is deterministic. Values are heap bytes
 on a 64-bit build. Flash/binary size was not measured in this run (see
 [binary_footprint.txt](binary_footprint.txt) for an older, separate measurement).
+
+### Release and Debug
+
+The benchmark counts *requested* bytes, so the build type does not change the results.
+Every deterministic value is identical in Release and Debug. Only the values that depend on
+dispatcher thread timing differ slightly.
+
+| Value | Debug | Release |
+|---|---|---|
+| Dispatcher, empty machine, `reg_bytes`, `init_B`, `total_B` (all scenarios) | as in the tables below | identical |
+| Operation cost table (allocations, requested, retained, peak) | as in the table below | identical |
+| `runtime_steady` allocations per 1000 transitions | 21,000 | 21,000 |
+| `runtime_payload` allocations per 1000 transitions, n=10 / n=100 | 28,000 / 28,000 | 28,076 / 28,010 |
+| `runtime_payload` peak_bytes, n=10 / n=100 | 5,870 / 29,630 | 6,251 / 30,059 |
 
 ### Summary
 
@@ -237,19 +253,43 @@ The active state stayed `C1` after both cancelled transitions.
 
 ### Baseline check
 
-`just memory` compares the run with `tests/memory/baseline.txt` and **failed** on this
-build: 8 values grew beyond the tolerance (2% + 32 B, `peak_bytes` +512 B). The baseline
-was recorded on a branch based on 1.1.1 (the 1.2.x releases came later) and was not updated.
+`tests/memory/baseline.txt` was updated on 2026-12-30 to the Release results of hsmcpp 1.2.3
+(`just memory_update_baseline`, run with a Release build). `just memory` passes against it.
 
-| Value | Baseline | Now |
+Before the update, `just memory` failed in both Debug and Release (8 values each) because
+the baseline was recorded on a branch based on 1.1.1. Registration, initialization and leak
+values matched. The values that changed:
+
+| Value | Old baseline (1.1.1) | New baseline |
 |---|---|---|
 | `runtime_steady.{10,100}.allocs_per_1000_transitions` | 15,000 | 21,000 |
 | `runtime_payload.{10,100}.allocs_per_1000_transitions` | 22,000 | 28,000 |
 | `parallel_fanout.{10,50,100}.peak_bytes` | 6,552 / 22,232 / 41,832 | 7,264 / 25,504 / 48,304 |
-| `runtime_payload.10.peak_bytes` | 5,654 | 6,491 |
+| `runtime_payload.10.peak_bytes` | 5,654 | 5,870 |
 
-Registration, initialization and leak values match the baseline. The cause of the extra
-allocations per transition was not investigated.
+Most other `peak_bytes` values also moved by +216 B or -120 B (within the tolerance).
+
+Timing-dependent values. Over 6 runs, `runtime_payload.10.peak_bytes` was 5,870 (4 runs)
+or 6,227 (2 runs), and 6,251 to 6,491 in two earlier runs. The baseline records 5,870.
+The `--check` tolerance for `peak_bytes` (2% + 32 B + 512 B) covers the observed spread, so
+no change to the check was needed. Allocations per 1000 transitions can vary by a few units
+(for example 21,000 to 21,004).
+
+The increase in allocations is tracked as PERF-004 in [BACKLOG.md](BACKLOG.md) (status:
+needs review). It is not a regression that the baseline update fixes; the update only
+records the 1.2.x behavior.
+
+**Cause of the increase.** The old baseline was recorded on a branch based on 1.1.1. Building the benchmark
+with the library sources of each revision shows that 1.1.1 (7a16d14) reproduces the baseline
+exactly, and the increase appears with commit 3070d66 (1.2.0, issue 43, transition
+cancellation). 1.2.1, 1.2.2 and 1.2.3 do not change it. The +6 allocations per transition
+match these additions in 1.2.0 (identified by reading the diff, not measured one by one):
+a shared completion record per event (`EventCompletionInfo`) with a copy of the
+active-states list; a shared rollback record per regular transition
+(`TransitionRollbackInfo`) with a copy of the exited-states list and a node in its
+entered-states list; and a `std::stable_partition()` over the matching transitions, which
+allocates a temporary buffer. The larger `parallel_fanout` peak comes from the same
+per-branch records. `runtime_payload.10.peak_bytes` depends on dispatcher timing.
 
 ### Reproducing
 

@@ -1,6 +1,10 @@
 # Changelog
 All notable changes to project will be documented in this file.
 
+## [Unreleased]
+### Fixed
+- Build error on ESP32 (found with arduino-esp32 4.0.0): the definition of `HsmEventDispatcherBase::getNextHandlerID()` returned `int` instead of `HandlerID_t`. On toolchains where `int32_t` is `long`, such as `xtensa-esp-elf`, the definition did not match the declaration.
+
 ## [1.2.3] - 2026-12-29
 ### Changed
 - The library no longer enforces a C++ standard (`CMAKE_CXX_STANDARD`) in CMake. C++11 compatibility is verified by CI and the `just` build commands, which configure with `-DCMAKE_CXX_STANDARD=11`.

@@ -8,6 +8,12 @@
 
 #include "BlinkButtonHsmBase.hpp"
 
+// Some boards (for example the generic ESP32 DevKit) don't define LED_BUILTIN.
+// GPIO 2 is the onboard LED on most ESP32 DevKit boards.
+#ifndef LED_BUILTIN
+  #define LED_BUILTIN (2)
+#endif
+
 /*
   This example demonstrates basic usage of hsmcpp library by controlling LED on
   button press.

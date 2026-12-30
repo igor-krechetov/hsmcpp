@@ -861,7 +861,7 @@ bool HierarchicalStateMachine::Impl::hasActiveChildren(const StateID_t parent, c
     bool res = false;
 
     for (const StateID_t& activeStateId : mActiveStates) {
-        if ((parent != activeStateId) && (true == includeFinal) || (false == isFinalState(activeStateId))) {
+        if ((parent != activeStateId) && ((true == includeFinal) || (false == isFinalState(activeStateId)))) {
             if (isSubstateOf(parent, activeStateId)) {
                 HSM_TRACE_DEBUG("parent=<%s> has <%s> active",
                                 getStateName(parent).c_str(),

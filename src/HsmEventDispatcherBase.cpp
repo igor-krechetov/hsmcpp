@@ -211,7 +211,7 @@ bool HsmEventDispatcherBase::isTimerRunning(const TimerID_t timerID) {
     return (mActiveTimers.find(timerID) != mActiveTimers.end());
 }
 
-int HsmEventDispatcherBase::getNextHandlerID() {
+HandlerID_t HsmEventDispatcherBase::getNextHandlerID() {
     return mNextHandlerId++;
 }
 

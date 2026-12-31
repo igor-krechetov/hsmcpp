@@ -1,6 +1,10 @@
 # Changelog
 All notable changes to project will be documented in this file.
 
+## [1.2.5] - 2026-12-31
+### Fixed
+- Arduino IDE and PlatformIO packages contained outdated duplicate sources, causing "multiple definition" link errors with Arduino CLI.
+
 ## [1.2.4] - 2026-12-30
 ### Changed
 - Arduino examples build for ESP8266, ESP32 and Raspberry Pi Pico.

@@ -88,13 +88,11 @@ def test_184_shallow_history(tool):
     assert "HistoryType::SHALLOW" in _history(tool, 'type="shallow"')
 
 
-@pytest.mark.xfail(strict=True, reason="SWR_HSM_184: history without type attribute raises KeyError")
 def test_184_history_without_type_is_shallow(tool):
     # lobster-trace: HSMCPP.SWR_HSM_184
     assert "HistoryType::SHALLOW" in _history(tool, "")
 
 
-@pytest.mark.xfail(strict=True, reason="SWR_HSM_184: history default transition is skipped as event-less")
 def test_184_history_default_target_and_callback(tool):
     # lobster-trace: HSMCPP.SWR_HSM_184
     line = _history(tool, 'type="deep"', '<transition target="C"><script>histCb</script></transition>')
@@ -102,7 +100,6 @@ def test_184_history_default_target_and_callback(tool):
     assert line.count("(") == line.count(")")
 
 
-@pytest.mark.xfail(strict=True, reason="SWR_HSM_184: history default transition is skipped as event-less")
 def test_184_history_default_target_without_callback(tool):
     # lobster-trace: HSMCPP.SWR_HSM_184
     line = _history(tool, 'type="shallow"', '<transition target="C"/>')

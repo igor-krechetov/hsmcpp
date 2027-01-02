@@ -257,7 +257,7 @@ def parseScxmlStates(parentElement, rootDir, namePrefix):
 
                     if getTag(curState.tag) == "history":
                         newState["type"] = STATETYPE_HISTORY
-                        newState["history_type"] = curState.attrib["type"]
+                        newState["history_type"] = curState.attrib.get("type", "shallow")
 
                     if (getTag(parentElement.tag) == "parallel") or (newState['id'] in initialStates):
                         newState["type"] = STATETYPE_INITIAL
@@ -302,6 +302,13 @@ def parseScxmlStates(parentElement, rootDir, namePrefix):
                             else:
                                 newTransition["type"] = "external"
 
+                            newState["transitions"].append(newTransition)
+                        elif (getTag(curState.tag) == "history") and ("target" in curTransition.attrib):
+                            # default transition of a history state: only target and callback are used
+                            newTransition = {"target": namePrefix + curTransition.attrib["target"]}
+                            transitionCallback = getCallbackName(xmlFind(curTransition, "script"))
+                            if transitionCallback is not None:
+                                newTransition["callback"] = transitionCallback
                             newState["transitions"].append(newTransition)
                         else:
                             print(f"WARNING: transition without event was skipped because it's not supported by hsmcpp\n{dumpXmlElement(curTransition)}")
@@ -635,7 +642,7 @@ def generateCppCode(hsm, pathHpp, pathCpp, class_name, class_suffix, template_hp
 
                             if ('transitions' in curSubstate) and (len(curSubstate['transitions']) > 0):
                                 defaultTransition = curSubstate['transitions'][0]
-                                defaultTarget = f", {getStateEnumValue(genVars, defaultTransition['target'])})"
+                                defaultTarget = f", {getStateEnumValue(genVars, defaultTransition['target'])}"
                                 if 'callback' in defaultTransition:
                                     if defaultTransition['callback'] not in definedCallbacks:
                                         genVars["HSM_TRANSITION_ACTIONS"].add(prepareHsmcppTransitionCallbackDeclaration(defaultTransition['callback']))
@@ -896,12 +903,18 @@ def prepareTransitionHighlight(highlight, highlightColorActive, stateData, curTr
 def preparePlantumlTransition(offset, fromState, toState, curTransition, highlightTransition, highlightTransitionEvent):
     # lobster-trace: HSMCPP.SWR_HSM_092
     # lobster-trace: HSMCPP.SWR_HSM_200
-    plantumlTransition = f"{offset}{fromState} -{highlightTransition}-> {toState}: {highlightTransitionEvent}{curTransition['event']}{highlightTransitionEvent}"
-
+    # label parts: event (absent for history default transitions), guard condition, callback
+    labelParts = []
+    if "event" in curTransition:
+        labelParts.append(f"{highlightTransitionEvent}{curTransition['event']}{highlightTransitionEvent}")
     if "condition" in curTransition:
-        plantumlTransition += f"\\n{highlightTransitionEvent}[{curTransition['condition'][0]} is {curTransition['condition'][1]}]{highlightTransitionEvent}"
+        labelParts.append(f"{highlightTransitionEvent}[{curTransition['condition'][0]} is {curTransition['condition'][1]}]{highlightTransitionEvent}")
     if "callback" in curTransition:
-        plantumlTransition += f"\\n{highlightTransitionEvent}<{curTransition['callback']}>{highlightTransitionEvent}"
+        labelParts.append(f"{highlightTransitionEvent}<{curTransition['callback']}>{highlightTransitionEvent}")
+
+    plantumlTransition = f"{offset}{fromState} -{highlightTransition}-> {toState}"
+    if len(labelParts) > 0:
+        plantumlTransition += ": " + "\\n".join(labelParts)
     plantumlTransition += "\n"
     return plantumlTransition
 

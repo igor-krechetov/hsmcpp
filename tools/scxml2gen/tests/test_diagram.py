@@ -48,7 +48,6 @@ def test_92_history_transitions_drawn(tool):
     assert "X --> [H*]: BACK" in text
 
 
-@pytest.mark.xfail(strict=True, reason="SWR_HSM_092: history default transition is not drawn")
 def test_92_history_default_transition_drawn(tool):
     # lobster-trace: HSMCPP.SWR_HSM_092
     text = tool.puml('<state id="P"><history id="H" type="shallow"><transition target="C"/></history>'

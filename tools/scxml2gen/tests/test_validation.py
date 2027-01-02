@@ -245,7 +245,6 @@ def test_179_initial_transition_without_event_no_warning(tool):
     assert "WARNING" not in res.output
 
 
-@pytest.mark.xfail(strict=True, reason="SWR_HSM_179: the history default transition (no event) is reported as skipped")
 def test_179_history_default_transition_no_warning(tool):
     # lobster-trace: HSMCPP.SWR_HSM_179
     res = tool.code(tool.scxml('<state id="P"><history id="H"><transition target="C"/></history>'

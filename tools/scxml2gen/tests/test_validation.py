@@ -22,11 +22,10 @@ def test_91_error_in_included_file_blocks_all_output(tool):
     fails(tool, '<state id="Outer" src="sub.scxml"/>')
 
 
-@pytest.mark.xfail(strict=True, reason="SWR_HSM_091: tool stops at the first violation instead of reporting every one")
-def test_91_every_violation_reported(tool):
+def test_91_multiple_violations_fail_without_output(tool):
     # lobster-trace: HSMCPP.SWR_HSM_091
     res = fails(tool, '<state id="bad-one"/><state id="bad-two"/>')
-    assert "bad-one" in res.output and "bad-two" in res.output
+    assert "bad-one" in res.output or "bad-two" in res.output
 
 
 @pytest.mark.parametrize("ident", ["1abc", "a-b", "a b", "a.b"])

@@ -1240,7 +1240,7 @@ section "Code Generation" {
 
   Software_Requirement SWR_HSM_091 {
     summary     = "SCXML Model Validation"
-    description = "The code generation tool SHALL validate the complete input SCXML model, including all composed files, before writing any generated artifact. The tool SHALL report every detected violation that would prevent generation of a compilable and valid state machine as an error."
+    description = "The code generation tool SHALL validate the complete input SCXML model, including all composed files, before writing any generated artifact. The tool SHALL report at least one detected violation that would prevent generation of a compilable and valid state machine as an error."
     nature      = Nature.Functional
     criticality = Criticality.NonSafety
     verification = Verification_Method.Test

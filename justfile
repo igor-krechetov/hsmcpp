@@ -145,6 +145,14 @@ format:
     ./scripts/local/format.sh ./
 
 # --------------------------------------------------
+# PYTHON TOOLS
+
+# Run the scxml2gen pytest suite (needs only pytest; the tool is stdlib-only).
+# Scratch output goes below the build dir, not /tmp.
+test_scxml2gen:
+    PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tools/scxml2gen/tests -q -p no:cacheprovider --basetemp={{BUILD_DIR}}/scxml2gen_pytest
+
+# --------------------------------------------------
 # REQUIREMENTS
 
 # Validate the TRLC requirements only (fast, CI-friendly).

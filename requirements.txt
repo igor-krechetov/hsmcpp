@@ -8,6 +8,7 @@
 #   just req_build      validate + render the requirements HTML doc
 #   just req_coverage   run the LOBSTER SYS -> SW -> Tests coverage report
 #   just req_trace      full coverage report including GTest evidence
+#   just test_scxml2gen run the scxml2gen pytest suite
 
 # TRLC: requirement authoring + validation
 trlc==3.0.1
@@ -16,3 +17,6 @@ trlc==3.0.1
 bmw-lobster-core==1.0.6
 bmw-lobster-tool-trlc==1.0.6
 bmw-lobster-tool-gtest==1.0.6
+
+# Tests for tools/scxml2gen (`just test_scxml2gen`); the tool itself is stdlib-only
+pytest

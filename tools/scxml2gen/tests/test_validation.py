@@ -147,7 +147,6 @@ def test_175_parallel_has_no_single_default(tool):
     assert "registerSubstateEntryPoint(GenStates::P, GenStates::C2)" in cpp
 
 
-@pytest.mark.xfail(strict=True, reason="SWR_HSM_176: callback signature conflicts are not detected")
 @pytest.mark.parametrize("body", [
     # same name as guard (bool, args) and as transition callback (void, args)
     '<state id="A"><transition event="E" target="A" cond="dup is true"><script>dup</script></transition></state>',
@@ -157,6 +156,12 @@ def test_175_parallel_has_no_single_default(tool):
 def test_176_inconsistent_callback_usage(tool, body):
     # lobster-trace: HSMCPP.SWR_HSM_176
     fails(tool, body, needle="dup")
+
+
+def test_176_history_callback_conflicts_with_guard(tool):
+    # lobster-trace: HSMCPP.SWR_HSM_176
+    fails(tool, '<state id="P"><history id="H" type="deep"><transition target="C"><script>dup</script></transition></history>'
+                '<state id="C"><transition event="E" target="C" cond="dup"/></state></state>', needle="dup")
 
 
 def test_176_same_role_reuse_is_accepted(tool):

@@ -441,6 +441,7 @@ def iterStates(states):
 def validateModel(hsm, scxmlPath):
     # lobster-trace: HSMCPP.SWR_HSM_172
     # lobster-trace: HSMCPP.SWR_HSM_173
+    # lobster-trace: HSMCPP.SWR_HSM_176
     errors = []
     knownIds = set()
 
@@ -454,6 +455,33 @@ def validateModel(hsm, scxmlPath):
             if curTransition["target"] not in knownIds:
                 errors.append(f"ERROR: target state <{curTransition['target']}> of a transition of state "
                               f"<{curState['id']}> is not defined [{scxmlPath}]")
+
+    # a callback name must have one signature: void(args) for state-changed and transition callbacks,
+    # bool(args) for entering callbacks and guards, bool() for exiting callbacks
+    usage = {}
+
+    def addUsage(name, signature, role, stateId):
+        usage.setdefault(name, {}).setdefault(signature, []).append(f"{role} of <{stateId}>")
+
+    for curState in iterStates(hsm):
+        for key, signature, role in [("onstate", "void(args)", "state-changed callback"),
+                                     ("onentry", "bool(args)", "entering callback"),
+                                     ("onexit", "bool()", "exiting callback")]:
+            if key in curState:
+                addUsage(curState[key], signature, role, curState["id"])
+        for curTransition in curState["transitions"]:
+            if "callback" in curTransition:
+                addUsage(curTransition["callback"], "void(args)", "transition callback", curState["id"])
+            if "condition" in curTransition:
+                addUsage(curTransition["condition"][0], "bool(args)", "guard condition", curState["id"])
+        for curEntry in curState.get("initial_state_transitions", []):
+            if "condition" in curEntry:
+                addUsage(curEntry["condition"][0], "bool(args)", "guard condition", curState["id"])
+
+    for curName in usage:
+        if len(usage[curName]) > 1:
+            roles = "; ".join(f"{signature}: {', '.join(uses)}" for signature, uses in usage[curName].items())
+            errors.append(f"ERROR: callback <{curName}> is used with different signatures ({roles}) [{scxmlPath}]")
 
     for curError in errors:
         print(curError)

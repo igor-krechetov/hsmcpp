@@ -1646,7 +1646,7 @@ section "Code Generation" {
 
     Software_Requirement SWR_HSM_198 {
       summary     = "Composition by XInclude"
-      description = "For an xi:include element inside a state, the code generation tool SHALL insert the top-level states of the file named by its href attribute as children of that state. When the xi:include element is the only child state content of a state that has an identifier, the tool SHALL apply the same identifier prefix as for state source files; otherwise the tool SHALL insert the states without a prefix and SHALL report a warning."
+      description = "For an xi:include element inside a state or directly under the scxml root element, the code generation tool SHALL insert the top-level states of the file named by its href attribute as children of that state. When the xi:include element is the only child state content of a state that has an identifier, the tool SHALL apply the same identifier prefix as for state source files; otherwise the tool SHALL insert the states without a prefix and, when the parent is a state, SHALL report a warning."
       nature      = Nature.Functional
       criticality = Criticality.NonSafety
       verification = Verification_Method.Test

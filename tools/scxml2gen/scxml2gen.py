@@ -17,6 +17,7 @@ TIMER_EVENT_PREFIX = "ON_TIMER_"
 # ==========================================================================================================
 # FUNCTIONS
 def isStateActionDefinition(identifier):
+    # lobster-trace: HSMCPP.SWR_HSM_210
     isAction = False
     actionFunc = ""
     actionArgs = []
@@ -30,6 +31,7 @@ def isStateActionDefinition(identifier):
 
 
 def validateIdentifier(identifier):
+    # lobster-trace: HSMCPP.SWR_HSM_171
     isCorrect = False
     p = re.compile("^[a-zA-Z_]+[\w]*$")
     if p.match(identifier) is None:
@@ -41,6 +43,7 @@ def validateIdentifier(identifier):
 
 
 def getTag(str):
+    # lobster-exclude: XML namespace stripping helper, realizes no requirement on its own
     tag = str
     if "}" in tag:
         tag = str.partition("}")[2]
@@ -48,6 +51,9 @@ def getTag(str):
 
 
 def getCallbackName(elem):
+    # lobster-trace: HSMCPP.SWR_HSM_118
+    # lobster-trace: HSMCPP.SWR_HSM_179
+    # lobster-trace: HSMCPP.SWR_HSM_209
     callback = None
     if elem is not None:
         if (getTag(elem.tag) == "onentry") or (getTag(elem.tag) == "onexit"):
@@ -96,6 +102,8 @@ def getCallbackName(elem):
 
 
 def getStateActions(elem):
+    # lobster-trace: HSMCPP.SWR_HSM_186
+    # lobster-trace: HSMCPP.SWR_HSM_210
     actions = {}
     nodes = ["onentry", "onexit"]
     p = re.compile("^(start_timer|stop_timer|restart_timer|transition)\((.*)\)$")
@@ -118,19 +126,23 @@ def getStateActions(elem):
 
 
 def getStateEnumValue(genVars, name):
+    # lobster-exclude: string-formatting helper for enum references in generated code
     return f"{genVars['ENUM_STATES']}::{name}"
 
 
 def getEventEnumValue(genVars, name):
+    # lobster-exclude: string-formatting helper for enum references in generated code
     return f"{genVars['ENUM_EVENTS']}::{name}"
 
 
 def dumpXmlElement(elem):
+    # lobster-exclude: diagnostic text helper, serializes an element for messages
     return ET.tostring(elem).decode()
 
 
 # NOTE: find, findall don't work correctly in versions prior to 3.8 (https://bugs.python.org/issue28238)
 def xmlFind(node, tag):
+    # lobster-exclude: generic XML child lookup helper (workaround for ElementTree namespace handling)
     res = None
     for child in node:
         if getTag(child.tag) == tag:
@@ -140,12 +152,27 @@ def xmlFind(node, tag):
 
 
 def xmlFindAll(node, tag):
+    # lobster-exclude: generic XML child lookup helper (workaround for ElementTree namespace handling)
     for child in node:
         if getTag(child.tag) == tag:
             yield child
 
 
 def parseScxmlStates(parentElement, rootDir, namePrefix):
+    # lobster-trace: HSMCPP.SWR_HSM_087
+    # lobster-trace: HSMCPP.SWR_HSM_088
+    # lobster-trace: HSMCPP.SWR_HSM_116
+    # lobster-trace: HSMCPP.SWR_HSM_118
+    # lobster-trace: HSMCPP.SWR_HSM_174
+    # lobster-trace: HSMCPP.SWR_HSM_179
+    # lobster-trace: HSMCPP.SWR_HSM_182
+    # lobster-trace: HSMCPP.SWR_HSM_183
+    # lobster-trace: HSMCPP.SWR_HSM_184
+    # lobster-trace: HSMCPP.SWR_HSM_185
+    # lobster-trace: HSMCPP.SWR_HSM_197
+    # lobster-trace: HSMCPP.SWR_HSM_198
+    # lobster-trace: HSMCPP.SWR_HSM_199
+    # lobster-trace: HSMCPP.SWR_HSM_211
     nodesWithChildren = ["state", "parallel", "include"]
     stateNodes = nodesWithChildren + ["final", "history"]
     states = []
@@ -324,6 +351,8 @@ def parseScxmlStates(parentElement, rootDir, namePrefix):
 #            }
 #       ]
 def parseScxml(path, namePrefix = ""):
+    # lobster-trace: HSMCPP.SWR_HSM_087
+    # lobster-trace: HSMCPP.SWR_HSM_174
     hsm = None
 
     if os.path.exists(path):
@@ -361,6 +390,7 @@ def parseScxml(path, namePrefix = ""):
 # ==========================================================================================================
 # C++ code generation
 def countOffset(line):
+    # lobster-exclude: generic text indentation helper
     offset = 0
     for c in line:
         if c != ' ':
@@ -370,10 +400,12 @@ def countOffset(line):
 
 
 def generateOffset(offset):
+    # lobster-exclude: generic text indentation helper
     return ' ' * offset
 
 
 def list2str(listData):
+    # lobster-exclude: generic list concatenation helper
     result = ""
     for item in listData:
         result += item
@@ -381,6 +413,7 @@ def list2str(listData):
 
 
 def applySingleVariableToLine(line, variableName, variableValue):
+    # lobster-trace: HSMCPP.SWR_HSM_194
     newLine = line
     for curType in ["@", "%"]:
         curVariableID = curType + variableName + curType
@@ -403,6 +436,7 @@ def applySingleVariableToLine(line, variableName, variableValue):
 
 
 def applyGenVariablesToLine(genVars, line):
+    # lobster-trace: HSMCPP.SWR_HSM_194
     newLine = line
 
     for curVariable in genVars:
@@ -412,6 +446,9 @@ def applyGenVariablesToLine(genVars, line):
 
 
 def generateFile(genVars, templatePath, destPath):
+    # lobster-trace: HSMCPP.SWR_HSM_178
+    # lobster-trace: HSMCPP.SWR_HSM_193
+    # lobster-trace: HSMCPP.SWR_HSM_195
     with open(templatePath, "r") as fileTemplate:
         with open(destPath, "w") as fileDestination:
             currentBlock = None
@@ -453,30 +490,37 @@ def generateFile(genVars, templatePath, destPath):
 
 
 def prepareHsmcppTransitionCallbackDeclaration(funcName):
+    # lobster-trace: HSMCPP.SWR_HSM_190
     return f"virtual void {funcName}(const hsmcpp::VariantVector_t& args) = 0;"
 
 
 def prepareHsmcppConditionCallbackDeclaration(funcName):
+    # lobster-trace: HSMCPP.SWR_HSM_190
     return f"virtual bool {funcName}(const hsmcpp::VariantVector_t& args) = 0;"
 
 
 def prepareHsmcppStateCallbackDeclaration(funcName):
+    # lobster-trace: HSMCPP.SWR_HSM_190
     return f"virtual void {funcName}(const hsmcpp::VariantVector_t& args) = 0;"
 
 
 def prepareHsmcppStateEnterCallbackDeclaration(funcName):
+    # lobster-trace: HSMCPP.SWR_HSM_190
     return f"virtual bool {funcName}(const hsmcpp::VariantVector_t& args) = 0;"
 
 
 def prepareHsmcppStateExitCallbackDeclaration(funcName):
+    # lobster-trace: HSMCPP.SWR_HSM_190
     return f"virtual bool {funcName}() = 0;"
 
 
 def prepareRegisterTimerFunc(eventsEnum, timersEnum, timerName):
+    # lobster-trace: HSMCPP.SWR_HSM_188
     return f"registerTimer(static_cast<hsmcpp::TimerID_t>({timersEnum}::{timerName}), {eventsEnum}::{TIMER_EVENT_PREFIX}{timerName});"
 
 
 def prepareRegisterActionFunction(state, eventsEnum, timersEnum, trigger, actionInfo):
+    # lobster-trace: HSMCPP.SWR_HSM_186
     func = ""
     if len(actionInfo['args']) > 0:
         actionTrigger = ""
@@ -501,26 +545,42 @@ def prepareRegisterActionFunction(state, eventsEnum, timersEnum, trigger, action
 
 
 def prepareTransitionCallbackPtr(name):
+    # lobster-trace: HSMCPP.SWR_HSM_183
     return f"static_cast<{genVars['CLASS_NAME']}TransitionCallbackPtr_t>(&{genVars['CLASS_NAME']}::{name})"
 
 
 def prepareTransitionConditionCallbackPtr(name):
+    # lobster-trace: HSMCPP.SWR_HSM_183
     return f"static_cast<{genVars['CLASS_NAME']}TransitionConditionCallbackPtr_t>(&{genVars['CLASS_NAME']}::{name})"
 
 
 def prepareStateChangedCallbackPtr(name):
+    # lobster-trace: HSMCPP.SWR_HSM_185
     return f"static_cast<{genVars['CLASS_NAME']}StateChangedCallbackPtr_t>(&{genVars['CLASS_NAME']}::{name})"
 
 
 def prepareStateEnterCallbackPtr(name):
+    # lobster-trace: HSMCPP.SWR_HSM_185
     return f"static_cast<{genVars['CLASS_NAME']}StateEnterCallbackPtr_t>(&{genVars['CLASS_NAME']}::{name})"
 
 
 def prepareStateExitCallbackPtr(name):
+    # lobster-trace: HSMCPP.SWR_HSM_185
     return f"static_cast<{genVars['CLASS_NAME']}StateExitCallbackPtr_t>(&{genVars['CLASS_NAME']}::{name})"
 
 
 def generateCppCode(hsm, pathHpp, pathCpp, class_name, class_suffix, template_hpp, template_cpp):
+    # lobster-trace: HSMCPP.SWR_HSM_180
+    # lobster-trace: HSMCPP.SWR_HSM_181
+    # lobster-trace: HSMCPP.SWR_HSM_182
+    # lobster-trace: HSMCPP.SWR_HSM_183
+    # lobster-trace: HSMCPP.SWR_HSM_184
+    # lobster-trace: HSMCPP.SWR_HSM_185
+    # lobster-trace: HSMCPP.SWR_HSM_186
+    # lobster-trace: HSMCPP.SWR_HSM_187
+    # lobster-trace: HSMCPP.SWR_HSM_188
+    # lobster-trace: HSMCPP.SWR_HSM_190
+    # lobster-trace: HSMCPP.SWR_HSM_196
     global genVars
     pendingStates = hsm
 
@@ -743,6 +803,7 @@ def generateCppCode(hsm, pathHpp, pathCpp, class_name, class_suffix, template_hp
 # ==========================================================================================================
 # Plantuml generation
 def getHistoryStateName(state):
+    # lobster-trace: HSMCPP.SWR_HSM_092
     stateName = ""
     if state["type"] == STATETYPE_HISTORY:
         if ('history_type' in state) and (state['history_type'] == 'deep'):
@@ -753,6 +814,7 @@ def getHistoryStateName(state):
 
 
 def findState(topLevelState, stateId):
+    # lobster-trace: HSMCPP.SWR_HSM_092
     resultState = None
 
     for curState in topLevelState:
@@ -768,6 +830,7 @@ def findState(topLevelState, stateId):
 
 
 def findTranstitions(topLevelState, targetStateId):
+    # lobster-trace: HSMCPP.SWR_HSM_092
     transitions = {}
 
     for curState in topLevelState:
@@ -783,6 +846,7 @@ def findTranstitions(topLevelState, targetStateId):
 
 
 def isHistoryState(topLevelState, stateId):
+    # lobster-trace: HSMCPP.SWR_HSM_092
     state = findState(topLevelState, stateId)
     if state is not None:
         is_history = (state["type"] == STATETYPE_HISTORY)
@@ -793,6 +857,7 @@ def isHistoryState(topLevelState, stateId):
 
 
 def generateStatesList(states, level):
+    # lobster-trace: HSMCPP.SWR_HSM_092
     statesList = ""
     offset = generateOffset(level * 4)
 
@@ -804,6 +869,7 @@ def generateStatesList(states, level):
 
 
 def prepareTransitionHighlight(highlight, highlightColorActive, stateData, curTransition):
+    # lobster-exclude: diagram highlighting is a debugger-only feature (hsmdebugger), not a scxml2gen requirement
     highlightTransition = ""
     highlightTransitionEvent = ""
     transitionArgs = ""
@@ -821,6 +887,8 @@ def prepareTransitionHighlight(highlight, highlightColorActive, stateData, curTr
 
 
 def preparePlantumlTransition(offset, fromState, toState, curTransition, highlightTransition, highlightTransitionEvent):
+    # lobster-trace: HSMCPP.SWR_HSM_092
+    # lobster-trace: HSMCPP.SWR_HSM_200
     plantumlTransition = f"{offset}{fromState} -{highlightTransition}-> {toState}: {highlightTransitionEvent}{curTransition['event']}{highlightTransitionEvent}"
 
     if "condition" in curTransition:
@@ -839,6 +907,8 @@ def preparePlantumlTransition(offset, fromState, toState, curTransition, highlig
 #                               "state_4": {"from": "state_4", "event": "event_self", "args": [...]},          # self
 #                               "state_3": {"from": "", "event": "event_self", "args": [...]}, ...}}           # entry
 def generatePlantumlState(hsm, stateData, level, highlight=None):
+    # lobster-trace: HSMCPP.SWR_HSM_092
+    # lobster-trace: HSMCPP.SWR_HSM_200
     plantumlState = ""
     finalStates = []
     offset = generateOffset(level * 4)
@@ -1044,6 +1114,8 @@ def generatePlantumlState(hsm, stateData, level, highlight=None):
 
 
 def generatePlantumlInMemory(hsm, left2right=False, highlight=None):
+    # lobster-trace: HSMCPP.SWR_HSM_092
+    # lobster-trace: HSMCPP.SWR_HSM_165
     plantuml = "@startuml\n\n"
     if left2right is True:
         plantuml += "left to right direction\n\n"
@@ -1064,6 +1136,7 @@ def generatePlantumlInMemory(hsm, left2right=False, highlight=None):
 
 
 def generatePlantuml(hsm, dest, left2right=False, highlight=None):
+    # lobster-trace: HSMCPP.SWR_HSM_092
     plantuml = generatePlantumlInMemory(hsm, left2right, highlight)
 
     with open(dest, "w") as destFile:
@@ -1072,6 +1145,8 @@ def generatePlantuml(hsm, dest, left2right=False, highlight=None):
 # ==========================================================================================================
 # Public API
 def generate_code(scxmlPath, dest_dir, class_name, class_suffix, template_hpp=None, template_cpp=None, dest_hpp=None, dest_cpp=None):
+    # lobster-trace: HSMCPP.SWR_HSM_164
+    # lobster-trace: HSMCPP.SWR_HSM_166
     print(f"[scxml2gen] Loading [{scxmlPath}] ...")
     hsm = parseScxml(scxmlPath)
 
@@ -1100,6 +1175,8 @@ def generate_code(scxmlPath, dest_dir, class_name, class_suffix, template_hpp=No
 
 
 def generate_diagram(scxmlPath, out, left2right):
+    # lobster-trace: HSMCPP.SWR_HSM_165
+    # lobster-trace: HSMCPP.SWR_HSM_166
     print(f"[scxml2gen] Loading [{scxmlPath}] ...")
     hsm = parseScxml(scxmlPath)
 

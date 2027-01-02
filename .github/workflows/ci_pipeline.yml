@@ -120,6 +120,7 @@ jobs:
     uses: igor-krechetov/hsm-github-workflows/.github/workflows/requirements.yml@main
     with:
       generate_coverage: 'ON'
+      python_tests_recipe: 'test_scxml2gen'
 
   # --------------------------------------------------------
   sast:

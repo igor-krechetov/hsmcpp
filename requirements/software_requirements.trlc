@@ -1240,11 +1240,11 @@ section "Code Generation" {
 
   Software_Requirement SWR_HSM_091 {
     summary     = "SCXML Model Validation"
-    description = "The code generation tool SHALL validate the input SCXML model before generating code. The tool SHALL report errors for structural and semantic violations that would prevent valid state machine execution. Minimum validated conditions SHALL include: undefined state references in transitions, circular hierarchies, and missing initial states in composite states."
+    description = "The code generation tool SHALL validate the complete input SCXML model, including all composed files, before writing any generated artifact. The tool SHALL report every detected violation that would prevent generation of a compilable and valid state machine as an error."
     nature      = Nature.Functional
     criticality = Criticality.NonSafety
     verification = Verification_Method.Test
-    rationale   = "Invalid models must be detected before code generation to prevent generating incorrect state machines."
+    rationale   = "Invalid models must be detected before code generation to prevent generating incorrect state machines. A model error found by the generator points at the SCXML element; the same error found later by the C++ compiler points at generated code the user did not write."
     parent      = SYS_HSM_061
   }
 
@@ -1266,6 +1266,500 @@ section "Code Generation" {
     verification = Verification_Method.Test
     rationale   = "Automatic regeneration ensures generated code stays in sync with models without manual intervention."
     parent      = SYS_HSM_064
+  }
+
+  section "Code Generation Tool Interface" {
+    Software_Requirement SWR_HSM_162 {
+      summary     = "Generation Modes"
+      description = "The code generation tool SHALL provide a command-line interface with two mutually exclusive modes: C++ code generation and PlantUML diagram generation. Each invocation SHALL select exactly one mode, and an invocation that selects no mode or both modes SHALL be rejected with an error."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "A single tool serves both the build (code) and the documentation (diagram) use cases; an explicit mode keeps each invocation unambiguous."
+      parent      = SYS_HSM_060
+    }
+
+    Software_Requirement SWR_HSM_163 {
+      summary     = "Code Generation Arguments"
+      description = "In code generation mode the code generation tool SHALL require an input SCXML file, a class name, a header template and a source template, and SHALL require either an output directory or both an explicit header output path and an explicit source output path. An invocation that provides only one of the two explicit output paths, or no output location at all, SHALL be rejected with an error."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "Generated header and source files are consumed together; allowing only one explicit path would leave the location of the other file undefined."
+      parent      = SYS_HSM_060
+    }
+
+    Software_Requirement SWR_HSM_164 {
+      summary     = "Generated Class Name and Default File Names"
+      description = "The code generation tool SHALL name the generated class by appending a class-name suffix to the provided class name. The suffix SHALL default to Base and SHALL be overridable from the command line. When only an output directory is provided, the tool SHALL write the header and source files into that directory, named after the generated class with the extensions .hpp and .cpp."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "The suffix leaves the plain class name free for the application class that derives from the generated one, and predictable file names let build scripts reference the outputs."
+      parent      = SYS_HSM_060
+    }
+
+    Software_Requirement SWR_HSM_165 {
+      summary     = "Diagram Generation Arguments"
+      description = "In diagram generation mode the code generation tool SHALL require an input SCXML file and an output file path. The tool SHALL accept an option that selects a left-to-right diagram layout instead of the default top-to-bottom layout."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "Wide state machines read better left to right; the default layout stays unchanged for existing users."
+      parent      = SYS_HSM_062
+    }
+
+    Software_Requirement SWR_HSM_166 {
+      summary     = "Tool Exit Status"
+      description = "The code generation tool SHALL terminate with exit status zero when all requested artifacts were generated, and with a non-zero exit status when any error was detected."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "Build systems and CI detect generation failures only through the exit status."
+      parent      = SYS_HSM_061
+    }
+
+    Software_Requirement SWR_HSM_167 {
+      summary     = "Diagnostic Messages"
+      description = "The code generation tool SHALL report each detected problem as a human-readable message that is marked as either an error or a warning and that identifies the affected SCXML file or element. Malformed XML and unreadable input files SHALL be reported as errors in the same form."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "Users fix models from the message alone; an unhandled interpreter exception or a message without location forces them to debug the tool instead."
+      parent      = SYS_HSM_061
+    }
+
+    Software_Requirement SWR_HSM_168 {
+      summary     = "No Partial Output on Error"
+      description = "When the code generation tool detects an error, it SHALL NOT leave an empty or partially written file at any output path. A file that existed at an output path before the invocation SHALL remain unchanged."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "A build system treats an output file that is newer than its inputs as up to date. A truncated file left behind after a failed run would be compiled or skipped instead of being regenerated."
+      parent      = SYS_HSM_061
+    }
+
+    Software_Requirement SWR_HSM_169 {
+      summary     = "Tool Runtime Dependencies"
+      description = "The code generation tool SHALL run with a Python 3 interpreter and its standard library, without requiring any additional Python packages."
+      nature      = Nature.NonFunctional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Review
+      rationale   = "Code generation runs as part of every build, including on embedded and CI build hosts where installing extra packages is not always possible."
+      parent      = SYS_HSM_060
+    }
+
+    Software_Requirement SWR_HSM_170 {
+      summary     = "Deterministic Generated Output"
+      description = "For identical input SCXML files, templates and arguments, the code generation tool SHALL produce byte-identical output files on every invocation, independent of interpreter hash randomization, host, and file system enumeration order."
+      nature      = Nature.NonFunctional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "Identifier values and declaration order that vary between runs cause needless rebuilds and review noise, and let two separately generated artifacts for the same model assign different values to the same event."
+      parent      = SYS_HSM_079
+    }
+
+  }
+
+  section "Model Validation Rules" {
+    Software_Requirement SWR_HSM_171 {
+      summary     = "Identifier Validity"
+      description = "The code generation tool SHALL report an error for every state identifier, event name, timer name and callback name in the model that is not a valid C++ identifier. A valid identifier SHALL start with a Latin letter or an underscore, SHALL contain only Latin letters, digits and underscores, and SHALL NOT be a C++ keyword."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "Model names become C++ constants and method names in the generated code, so a name that is not a valid C++ identifier produces code that does not compile."
+      parent      = SYS_HSM_061
+    }
+
+    Software_Requirement SWR_HSM_172 {
+      summary     = "Undefined Transition Target"
+      description = "The code generation tool SHALL report an error for every transition, initial transition and history default transition whose target does not name a state of the composed model."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "A transition to a state that does not exist cannot be registered; reporting it against the SCXML element is clearer than a compiler error in generated code."
+      parent      = SYS_HSM_061
+    }
+
+    Software_Requirement SWR_HSM_173 {
+      summary     = "Duplicate State Identifier"
+      description = "The code generation tool SHALL report an error when two states of the composed model have the same identifier after composition prefixes have been applied."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "Each state identifier becomes one constant; duplicates would either fail to compile or merge two distinct states into one."
+      parent      = SYS_HSM_061
+    }
+
+    Software_Requirement SWR_HSM_174 {
+      summary     = "Invalid Initial State Reference"
+      description = "The code generation tool SHALL report an error when the initial attribute of the scxml element or of a state does not name a direct child state of that element, and when an initial element contains no transition with a target."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "An initial state reference that cannot be resolved leaves the state machine or a composite state without a defined starting point."
+      parent      = SYS_HSM_061
+    }
+
+    Software_Requirement SWR_HSM_175 {
+      summary     = "Default Initial State"
+      description = "When the scxml element or a composite state that is not a parallel state defines neither an initial attribute nor an initial element, the code generation tool SHALL use its first child state in document order as its initial state."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "This is the default defined by the W3C SCXML specification, so models written for other SCXML tools keep their meaning and every generated state machine has a defined starting state."
+      parent      = SYS_HSM_057
+    }
+
+    Software_Requirement SWR_HSM_176 {
+      summary     = "Inconsistent Callback Usage"
+      description = "The code generation tool SHALL report an error when the same callback name is used in two roles that require different callback signatures."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "One C++ method cannot have two signatures with the same parameters; without this check the conflict only shows up as a compiler error in generated code."
+      parent      = SYS_HSM_061
+    }
+
+    Software_Requirement SWR_HSM_177 {
+      summary     = "Unresolvable Composition"
+      description = "The code generation tool SHALL report an error when a file referenced by a state src attribute or by an xi:include element cannot be loaded, when an xi:include element has no href attribute, and when a file directly or indirectly includes itself."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "A missing or cyclic inclusion leaves the composed model incomplete or unbounded; both must stop generation with a clear message."
+      parent      = SYS_HSM_061
+    }
+
+    Software_Requirement SWR_HSM_178 {
+      summary     = "Invalid Template Structure"
+      description = "The code generation tool SHALL report an error when a template contains a block that names an unsupported variable, a block end without a matching block start, or a block start without a matching block end."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "Custom templates are user-written; structural mistakes in them must be reported rather than silently producing truncated output."
+      parent      = SYS_HSM_061
+    }
+
+    Software_Requirement SWR_HSM_179 {
+      summary     = "Warnings for Skipped Model Content"
+      description = "The code generation tool SHALL report a warning and continue generation when it skips model content, including: a transition without an event outside an initial element and outside a history state; an onentry or onexit element without a callback script; an invoke element without a srcexpr attribute; and each callback script in an onentry or onexit element after the first."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "Content that the generator drops changes the behavior of the state machine; the user must be told which elements have no effect."
+      parent      = SYS_HSM_058
+    }
+
+  }
+
+  section "SCXML to State Machine Mapping" {
+    Software_Requirement SWR_HSM_180 {
+      summary     = "State Registration"
+      description = "The generated code SHALL register every state, parallel state and final state of the composed model with the state machine. Each final state SHALL be registered as a final state."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "Every state in the model must exist in the runtime structure for transitions into it to be possible."
+      parent      = SYS_HSM_060
+    }
+
+    Software_Requirement SWR_HSM_181 {
+      summary     = "Hierarchy Registration"
+      description = "The generated code SHALL register every state that is a child element of a state or parallel state in the composed model as a substate of that parent."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "The XML nesting of the SCXML model is the state hierarchy and must be reproduced exactly."
+      parent      = SYS_HSM_060
+    }
+
+    Software_Requirement SWR_HSM_182 {
+      summary     = "Entry Point Registration from SCXML"
+      description = "The generated code SHALL register the initial state of every composite state as an unconditional entry point of that state. For each transition inside an initial element that has an event attribute, a cond attribute, or both, the generated code SHALL instead register its target as an entry point restricted to that event and guarded by that condition. Every direct child of a parallel state SHALL be registered as an entry point of that parallel state."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "Entry points define which substates become active when a composite state is entered; SCXML expresses them through initial attributes, initial elements and parallel nesting."
+      parent      = SYS_HSM_060
+    }
+
+    Software_Requirement SWR_HSM_183 {
+      summary     = "Transition Registration from SCXML"
+      description = "For every transition element that has an event attribute and is a child of a state, the generated code SHALL register a transition from that state on that event to the state named by the target attribute, with the guard condition named by the cond attribute and the transition callback named by the script child, when present. A transition without a target attribute, or whose target is its own source state, SHALL be registered as a self-transition of the type given by the type attribute, defaulting to external."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "Transitions carry the behavior of the model; each SCXML attribute has a direct counterpart in the runtime transition configuration."
+      parent      = SYS_HSM_060
+    }
+
+    Software_Requirement SWR_HSM_184 {
+      summary     = "History Registration from SCXML"
+      description = "The generated code SHALL register every history element as a history state of its parent state, as deep history when its type attribute is deep and as shallow history otherwise, including when the type attribute is absent. When the history element contains a transition, the generated code SHALL register the target of that transition as the history default target and the script child of that transition, when present, as the history transition callback."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "In SCXML the default history transition never has an event, and shallow is the default history type; both must be supported for history states to behave as modeled."
+      parent      = SYS_HSM_060
+    }
+
+    Software_Requirement SWR_HSM_185 {
+      summary     = "State Callback Binding"
+      description = "The generated code SHALL bind the callback named by the srcexpr attribute of a state's invoke element as that state's state-changed callback, the first callback script of its onentry element as its entering callback, and the first callback script of its onexit element as its exiting callback."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "Application behavior is attached to states through these callbacks; the binding must be predictable from the model."
+      parent      = SYS_HSM_060
+    }
+
+    Software_Requirement SWR_HSM_186 {
+      summary     = "State Action Registration from SCXML"
+      description = "For every declarative action script in a state's onentry or onexit element, the generated code SHALL register a state action of the corresponding kind, triggered on entry or on exit of that state respectively, with the arguments given in the script."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "Declarative actions let a model start, stop or restart timers and trigger transitions without application code."
+      parent      = SYS_HSM_060
+    }
+
+    Software_Requirement SWR_HSM_187 {
+      summary     = "Identifier Definitions"
+      description = "The generated header SHALL define, in three separate scopes named after the provided class name with the suffixes States, Events and Timers, one compile-time constant for every state, event and timer of the composed model. Constants within one scope SHALL have distinct values. The set of events SHALL include every event referenced by a transition, an entry point, a declarative action, a final state or a timer."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "Application code uses these constants to send events and to query states; an event referenced by generated registration code but not defined makes the generated code fail to compile."
+      parent      = SYS_HSM_060
+    }
+
+    Software_Requirement SWR_HSM_188 {
+      summary     = "Timer Definitions"
+      description = "The code generation tool SHALL define a timer for every timer named by a declarative timer action and for every event whose name consists of the prefix ON_TIMER_ followed by a timer name. For each such timer the generated code SHALL define the event named ON_TIMER_ followed by the timer name and SHALL register that event as the timer's expiration event."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "SCXML has no timer concept; the naming convention lets a model use timers that are started either by declarative actions or from application code."
+      parent      = SYS_HSM_059
+    }
+
+  }
+
+  section "Generated Class" {
+    Software_Requirement SWR_HSM_189 {
+      summary     = "Generated Class Initialization"
+      description = "The generated class SHALL derive from the hsmcpp state machine class, SHALL start in the initial state of the model, and SHALL provide an initialization operation that registers the complete state machine structure before delegating to the base class initialization."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "Registering the structure inside initialization guarantees it is complete before execution starts, without the application calling any registration functions."
+      parent      = SYS_HSM_060
+    }
+
+    Software_Requirement SWR_HSM_190 {
+      summary     = "Callback Declarations"
+      description = "The generated class SHALL declare one pure virtual method for every distinct callback name in the model. State-changed and transition callbacks SHALL receive the transition arguments and return nothing. Entering callbacks and guard conditions SHALL receive the transition arguments and return a Boolean result. Exiting callbacks SHALL receive no arguments and return a Boolean result."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "Pure virtual declarations make the compiler report every callback the application has not implemented."
+      parent      = SYS_HSM_060
+    }
+
+    Software_Requirement SWR_HSM_191 {
+      summary     = "Overridable Failed-Transition Handler"
+      description = "The generated class SHALL register a failed-transition handler that the application can override and that has no effect when not overridden."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "Most applications do not need failure notification; those that do get it by overriding one method instead of editing generated code."
+      parent      = SYS_HSM_060
+    }
+
+    Software_Requirement SWR_HSM_192 {
+      summary     = "Model Names in Diagnostics"
+      description = "When trace output is enabled at build time, the generated class SHALL report the SCXML identifier of each state and event of the model as its name in diagnostic output."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "Trace messages and execution logs are read against the model, so they must use the model's names instead of numeric identifiers."
+      parent      = SYS_HSM_065
+    }
+
+  }
+
+  section "Code Templates" {
+    Software_Requirement SWR_HSM_193 {
+      summary     = "Template-Based Output"
+      description = "The code generation tool SHALL produce the generated header and source files by expanding the provided header and source templates. The project SHALL ship default templates that produce the generated class described by the code generation requirements."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "Templates let projects adapt the generated code to their coding standards without changing the tool."
+      parent      = SYS_HSM_060
+    }
+
+    Software_Requirement SWR_HSM_194 {
+      summary     = "Template Variable Substitution"
+      description = "The code generation tool SHALL replace each occurrence of a variable name enclosed in @ characters with the variable's value, and each occurrence enclosed in % characters with the value converted to upper case. When a line contains only one such placeholder for a list-valued variable, the tool SHALL replace the line with one line per list element, each indented like the placeholder."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "Upper-case substitution serves include guards, and line-wise list expansion keeps generated declarations and registrations readable."
+      parent      = SYS_HSM_060
+    }
+
+    Software_Requirement SWR_HSM_195 {
+      summary     = "Template Repetition Blocks"
+      description = "The code generation tool SHALL repeat the template lines between a line starting with ~~~BLOCK: followed by a list-valued variable name and ~~~ and a line starting with ~~~BLOCK_END~~~ once per element of that variable. Within each repetition, the block variable SHALL expand to the current element and the variable BLOCK_ITEM_INDEX SHALL expand to the zero-based position of the current element in the list."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "Blocks generate per-item constructs such as identifier constants and name lookup cases; the index gives each item its identifier value, so it must count items, not template lines."
+      parent      = SYS_HSM_060
+    }
+
+    Software_Requirement SWR_HSM_196 {
+      summary     = "Template Variables"
+      description = "The code generation tool SHALL provide at least the following template variables: CLASS_NAME, ENUM_STATES, ENUM_EVENTS, ENUM_TIMERS, ENUM_STATES_ITEM, ENUM_EVENTS_ITEM, ENUM_TIMERS_ITEM, INITIAL_STATE, HPP_FILE, HSM_STATE_ACTIONS, HSM_STATE_ENTERING_ACTIONS, HSM_STATE_EXITING_ACTIONS, HSM_TRANSITION_ACTIONS, HSM_TRANSITION_CONDITIONS, REGISTER_STATES, REGISTER_SUBSTATES, REGISTER_TRANSITIONS, REGISTER_TIMERS and REGISTER_ACTIONS."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "Custom templates depend on these names; they form the interface between the tool and user-written templates and must stay stable."
+      parent      = SYS_HSM_060
+    }
+
+  }
+
+  section "Model Composition Rules" {
+    Software_Requirement SWR_HSM_197 {
+      summary     = "Composition by State Source File"
+      description = "For a state with a src attribute, the code generation tool SHALL insert the top-level states of the referenced SCXML file as children of that state, and the initial state of the referenced file SHALL become the initial state of that state. The tool SHALL prefix every state identifier and transition target from the referenced file with the including state's identifier followed by two underscores."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "Prefixing lets the same sub-model be included several times, or next to states with the same names, without identifier collisions."
+      parent      = SYS_HSM_063
+    }
+
+    Software_Requirement SWR_HSM_198 {
+      summary     = "Composition by XInclude"
+      description = "For an xi:include element inside a state, the code generation tool SHALL insert the top-level states of the file named by its href attribute as children of that state. When the xi:include element is the only child state content of a state that has an identifier, the tool SHALL apply the same identifier prefix as for state source files; otherwise the tool SHALL insert the states without a prefix and SHALL report a warning."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "XInclude is the composition mechanism used by several SCXML editors; a prefix is only unambiguous when the include is the state's sole content."
+      parent      = SYS_HSM_063
+    }
+
+    Software_Requirement SWR_HSM_199 {
+      summary     = "Composition Path Resolution"
+      description = "The code generation tool SHALL resolve a relative path in a src attribute or an href attribute relative to the directory of the SCXML file that contains it."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "Resolving relative to the including file makes model directories relocatable and independent of the working directory of the build."
+      parent      = SYS_HSM_063
+    }
+
+  }
+
+  section "Diagram Content" {
+    Software_Requirement SWR_HSM_200 {
+      summary     = "Diagram Transition Labels"
+      description = "The generated diagram SHALL label each transition with its event, followed by its guard condition as [<callback> is <expected value>] when present and by its transition callback as <<callback>> when present. Entry points SHALL be drawn as transitions from the initial pseudostate, labeled with their event and guard condition when present."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "The diagram is documentation of behavior; a transition drawn without its guard or callback misrepresents when and how it fires."
+      parent      = SYS_HSM_062
+    }
+
+    Software_Requirement SWR_HSM_201 {
+      summary     = "Diagram State Content"
+      description = "The generated diagram SHALL list, inside each non-composite state, its state-changed callback, its entering callback and entry actions, and its exiting callback and exit actions. History states SHALL be drawn as shallow [H] or deep [H*] history markers, and transitions into a final state SHALL end in the final pseudostate."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "Showing callbacks and actions in the state lets a reader see all application hooks of the model in one view."
+      parent      = SYS_HSM_062
+    }
+
+    Software_Requirement SWR_HSM_202 {
+      summary     = "Diagram Parallel Regions"
+      description = "The generated diagram SHALL draw each direct child of a parallel state as a separate concurrent region of that parallel state."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "Drawing parallel regions like ordinary substates hides that they are active at the same time."
+      parent      = SYS_HSM_062
+    }
+
+    Software_Requirement SWR_HSM_203 {
+      summary     = "Programmatic Diagram Interface"
+      description = "The code generation tool SHALL provide a Python-callable interface that loads an SCXML model and returns the PlantUML diagram text in memory. The interface SHALL accept optional highlighting of active states, of the most recent transition, of executed callbacks and actions, and of transitions blocked by a callback, with configurable highlight colors."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "Diagnostic tools that replay execution logs draw the current state of the machine on the model diagram; reusing the generator's parser and renderer keeps that view consistent with generated code."
+      parent      = SYS_HSM_067
+    }
+
+  }
+
+  section "Build System Integration" {
+    Software_Requirement SWR_HSM_204 {
+      summary     = "CMake Code Generation Function"
+      description = "The project SHALL provide a CMake function that takes a target name, an SCXML file, a class name and an output directory, generates the state machine code with the default templates, creates a build target with the given name that produces the generated files, and returns the path of the generated source file in a caller-named variable."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "One call is enough for the common case, and the returned path lets the caller add the generated source to its own target."
+      parent      = SYS_HSM_064
+    }
+
+    Software_Requirement SWR_HSM_205 {
+      summary     = "CMake Custom Template Function"
+      description = "The project SHALL provide a CMake function that takes a target name, an SCXML file, a class name, a class-name suffix, a header template, a source template and explicit header and source output paths, and creates a build target with the given name that produces the generated files."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "Projects with their own coding standards need custom templates and output locations without calling the tool by hand."
+      parent      = SYS_HSM_064
+    }
+
+    Software_Requirement SWR_HSM_206 {
+      summary     = "CMake Diagram Generation Function"
+      description = "The project SHALL provide a CMake function that takes a target name, an SCXML file and an output file path, and creates a build target with the given name that produces the PlantUML diagram."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "Generating diagrams in the build keeps documentation in step with the model."
+      parent      = SYS_HSM_064
+    }
+
+    Software_Requirement SWR_HSM_207 {
+      summary     = "Complete Regeneration Dependencies"
+      description = "The build integration SHALL regenerate generated artifacts when the SCXML file, any SCXML file it includes directly or indirectly, or any template used for generation has changed."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "A change to an included sub-model or a template that does not trigger regeneration leaves stale generated code in the build."
+      parent      = SYS_HSM_064
+    }
+
+    Software_Requirement SWR_HSM_208 {
+      summary     = "Build Integration in Installed Package"
+      description = "The installed hsmcpp package SHALL provide the CMake code generation functions, the code generation tool and its default templates to projects that locate the package through CMake package discovery."
+      nature      = Nature.Functional
+      criticality = Criticality.NonSafety
+      verification = Verification_Method.Test
+      rationale   = "Applications consume hsmcpp as an installed package, not from its source tree, and still need code generation."
+      parent      = SYS_HSM_064
+    }
+
   }
 
 }
@@ -1593,6 +2087,36 @@ section "SCXML Subset and Interpretation" {
     criticality = Criticality.NonSafety
     verification = Verification_Method.Test
     rationale   = "hsmcpp assigns hsmcpp-specific meaning to selected SCXML constructs to bind callbacks and compose files."
+    parent      = SYS_HSM_059
+  }
+
+  Software_Requirement SWR_HSM_209 {
+    summary     = "Guard Condition Expression"
+    description = "The code generation tool SHALL interpret a cond attribute of the form <callback> is true or <callback> is false as a guard condition that calls the named callback and lets the transition proceed only when the callback returns the stated value. A cond attribute that consists of a callback name alone SHALL be interpreted as <callback> is true. Any other cond value SHALL be reported as an error."
+    nature      = Nature.Functional
+    criticality = Criticality.NonSafety
+    verification = Verification_Method.Test
+    rationale   = "hsmcpp has no SCXML data model to evaluate expressions, so cond is restricted to a form that maps directly to a Boolean callback."
+    parent      = SYS_HSM_059
+  }
+
+  Software_Requirement SWR_HSM_210 {
+    summary     = "Declarative Action Script Syntax"
+    description = "The code generation tool SHALL interpret a script element inside onentry or onexit whose text has the form start_timer(<timer>, <interval>, <single-shot>), stop_timer(<timer>), restart_timer(<timer>) or transition(<event>[, <argument>...]) as a declarative state action of that kind. Script text of any other form SHALL be interpreted as a callback name."
+    nature      = Nature.Functional
+    criticality = Criticality.NonSafety
+    verification = Verification_Method.Test
+    rationale   = "Reusing the script element keeps models loadable by standard SCXML editors while still expressing hsmcpp's declarative actions."
+    parent      = SYS_HSM_059
+  }
+
+  Software_Requirement SWR_HSM_211 {
+    summary     = "Final State Completion Event"
+    description = "The code generation tool SHALL interpret the event attribute of a final element as the event generated when that final state is entered. A final element without an event attribute SHALL generate no completion event."
+    nature      = Nature.Functional
+    criticality = Criticality.NonSafety
+    verification = Verification_Method.Test
+    rationale   = "SCXML final states have no attribute for this; the extension lets a composite state react to one of its substates finishing."
     parent      = SYS_HSM_059
   }
 

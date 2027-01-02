@@ -455,7 +455,7 @@ section "Code Generation" {
 
   System_Requirement SYS_HSM_059 {
     summary     = "SCXML Custom Extensions"
-    description = "The hsmcpp system SHALL support hsmcpp-specific interpretation of the following SCXML constructs: the script element to name application callbacks for state entry, exit, and transition; the invoke element (via srcexpr) to name a state-changed callback; and the state src attribute to compose a model from an external file."
+    description = "The hsmcpp system SHALL support hsmcpp-specific interpretation of the following SCXML constructs: the script element to name application callbacks for state entry, exit, and transition and to declare state actions; the invoke element (via srcexpr) to name a state-changed callback; the transition cond attribute to name a guard condition and its expected result; the final element event attribute to name the event generated on entering a final state; and the state src attribute to compose a model from an external file."
     nature      = Nature.Functional
     rationale   = "hsmcpp repurposes selected SCXML constructs with hsmcpp-specific meaning to bind application callbacks and to support file composition, since the standard constructs do not cover these needs."
   }
@@ -493,6 +493,13 @@ section "Code Generation" {
     description = "The hsmcpp system SHALL support automatic regeneration of generated artifacts when their source models change."
     nature      = Nature.Functional
     rationale   = "Automatic regeneration ensures generated artifacts stay in sync with source models without manual intervention during the build process."
+  }
+
+  System_Requirement SYS_HSM_079 {
+    summary     = "Reproducible Generation"
+    description = "The hsmcpp system SHALL produce identical generated artifacts from identical source models and generation settings."
+    nature      = Nature.NonFunctional
+    rationale   = "Generated code is compiled, reviewed and often committed. If the output changes without a model change, builds are not reproducible, reviews show noise, and separately generated units can disagree on identifier values."
   }
 
 }

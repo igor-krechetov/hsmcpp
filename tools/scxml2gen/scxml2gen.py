@@ -263,7 +263,7 @@ def parseScxmlStates(parentElement, rootDir, namePrefix):
                         # add prefix only if xi:include is wrapped inside a state with no other items inside
                         if ('id' in parentElement.attrib) and (xmlFind(parentElement, "state") is None) and (len(list(xmlFindAll(parentElement, "include"))) == 1):
                             newPrefix += parentElement.attrib['id'] + "__"
-                        else:
+                        elif 'id' in parentElement.attrib:
                             print(f"WARNING: parent state({parentElement.attrib['id']}) of xi:include has other child states. State names will not be prefixed")
                         subScxml = parseScxml(includePath, newPrefix)
 

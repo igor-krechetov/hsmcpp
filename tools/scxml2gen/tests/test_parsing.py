@@ -154,6 +154,16 @@ def test_198_xinclude_next_to_other_states_not_prefixed_with_warning(tool):
     assert "WARNING" in res.output
 
 
+def test_198_xinclude_directly_under_root_inserted_without_prefix(tool):
+    # lobster-trace: HSMCPP.SWR_HSM_198
+    tool.write("sub.scxml", scxml_doc(_SUB))
+    res = tool.code(tool.scxml(f'<state id="Own"/><xi:include href="sub.scxml"/>', XI + ' initial="Own"'))
+    assert res.returncode == 0, res.output
+    assert "Traceback" not in res.output
+    hpp = res.read("GenBase.hpp")
+    assert "S1" in hpp and "Own" in hpp and "__" not in hpp
+
+
 def test_199_paths_resolve_relative_to_containing_file(tool):
     # lobster-trace: HSMCPP.SWR_HSM_199
     # the tool runs in tool.tmp, the model lives two levels below it

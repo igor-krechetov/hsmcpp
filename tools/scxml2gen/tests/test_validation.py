@@ -67,7 +67,6 @@ def test_171_invalid_timer_name(tool):
     fails(tool, '<state id="A"><onentry><script>start_timer(bad-timer, 10, true)</script></onentry></state>')
 
 
-@pytest.mark.xfail(strict=True, reason="SWR_HSM_172: undefined targets are not validated")
 @pytest.mark.parametrize("body,attrs", [
     ('<state id="A"><transition event="GO" target="Nowhere"/></state>', ""),
     ('<state id="A"><initial><transition target="Nowhere"/></initial><state id="A1"/></state>', ""),

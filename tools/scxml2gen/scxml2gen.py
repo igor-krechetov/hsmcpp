@@ -159,6 +159,7 @@ def xmlFindAll(node, tag):
 
 
 def parseScxmlStates(parentElement, rootDir, namePrefix):
+    # lobster-trace: HSMCPP.SWR_HSM_172
     # lobster-trace: HSMCPP.SWR_HSM_087
     # lobster-trace: HSMCPP.SWR_HSM_088
     # lobster-trace: HSMCPP.SWR_HSM_116
@@ -177,6 +178,7 @@ def parseScxmlStates(parentElement, rootDir, namePrefix):
     stateNodes = nodesWithChildren + ["final", "history"]
     states = []
     initialStates = []
+    initialElementTargets = []
     initialStatesTransitions = {}
 
     # entry point can be defined in multiple ways:
@@ -191,6 +193,7 @@ def parseScxmlStates(parentElement, rootDir, namePrefix):
                 if "target" in initialTransition.attrib:
                     initialStateName = namePrefix + initialTransition.attrib["target"]
                     initialStates.append(initialStateName)
+                    initialElementTargets.append(initialStateName)
 
                     if any(value in initialTransition.attrib for value in ["event", "cond"]):
                         transitionInfo = {}
@@ -206,7 +209,7 @@ def parseScxmlStates(parentElement, rootDir, namePrefix):
 
             if len(initialStates) == 0:
                 print(f"ERROR: <initial> element doesn't have transition defined or that transition "
-                      f"doesnt have target (parent state [{parentElement.attrib['id']}])\n{dumpXmlElement(parentElement)}")
+                      f"doesnt have target (parent state [{parentElement.attrib.get('id', 'scxml')}])\n{dumpXmlElement(parentElement)}")
                 exit(3)
 
     if 'src' in parentElement.attrib:
@@ -318,6 +321,16 @@ def parseScxmlStates(parentElement, rootDir, namePrefix):
                             newState["states"] = parseScxmlStates(curState, rootDir, namePrefix)
                             break
                     states.append(newState)
+
+    # targets of <initial> transitions must be direct children (composed states are prefixed, so skip
+    # parents which get children from another file)
+    if ('src' not in parentElement.attrib) and (xmlFind(parentElement, "include") is None):
+        childIds = [curChild["id"] for curChild in states]
+        for curTarget in initialElementTargets:
+            if curTarget not in childIds:
+                print(f"ERROR: initial transition target <{curTarget}> is not a child state of <{parentElement.attrib.get('id', 'scxml')}>"
+                      f"\n{dumpXmlElement(parentElement)}")
+                exit(3)
     return states
 
 
@@ -392,6 +405,30 @@ def parseScxml(path, namePrefix = ""):
     else:
         print(f"ERROR: file not found: [{path}]")
     return hsm
+
+
+def iterStates(states):
+    for curState in states:
+        yield curState
+        if "states" in curState:
+            yield from iterStates(curState["states"])
+
+
+def validateModel(hsm, scxmlPath):
+    # lobster-trace: HSMCPP.SWR_HSM_172
+    errors = []
+    knownIds = set(curState["id"] for curState in iterStates(hsm))
+
+    for curState in iterStates(hsm):
+        for curTransition in curState["transitions"]:
+            if curTransition["target"] not in knownIds:
+                errors.append(f"ERROR: target state <{curTransition['target']}> of a transition of state "
+                              f"<{curState['id']}> is not defined [{scxmlPath}]")
+
+    for curError in errors:
+        print(curError)
+    if len(errors) > 0:
+        exit(3)
 
 
 # ==========================================================================================================
@@ -1174,6 +1211,7 @@ def generate_code(scxmlPath, dest_dir, class_name, class_suffix, template_hpp=No
     hsm = parseScxml(scxmlPath)
 
     if hsm is not None:
+        validateModel(hsm, scxmlPath)
         print("[scxml2gen] Generating code...")
 
         if dest_hpp is None:
@@ -1204,6 +1242,7 @@ def generate_diagram(scxmlPath, out, left2right):
     hsm = parseScxml(scxmlPath)
 
     if hsm is not None:
+        validateModel(hsm, scxmlPath)
         print(f"[scxml2gen] Generating PlantUML...")
         generatePlantuml(hsm, out, left2right)
     else:

@@ -206,7 +206,6 @@ def test_170_same_seed_is_reproducible(tool):
     assert tool.tree() == first
 
 
-@pytest.mark.xfail(strict=True, reason="SWR_HSM_170: output order follows set iteration, which depends on PYTHONHASHSEED")
 def test_170_output_independent_of_hash_seed(tool):
     # lobster-trace: HSMCPP.SWR_HSM_170
     src = tool.scxml(_MANY, 'initial="S0"')

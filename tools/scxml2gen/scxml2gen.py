@@ -685,7 +685,7 @@ def generateCppCode(hsm, pathHpp, pathCpp, class_name, class_suffix, template_hp
                                 genVars["REGISTER_SUBSTATES"].append(f"(void){registerSubstateFunc}({getStateEnumValue(genVars, curState['id'])}, " +
                                                                      f"{getStateEnumValue(genVars, curSubstate['id'])});")
 
-            genVars["ENUM_STATES_ITEM"].append({curState['id']})
+            genVars["ENUM_STATES_ITEM"].append([curState['id']])
             registerCallbacks = ""
 
             if 'onstate' in curState:
@@ -780,21 +780,28 @@ def generateCppCode(hsm, pathHpp, pathCpp, class_name, class_suffix, template_hp
         pendingStates = substates
 
     # at this point we can be sure that all timers were identified
-    genVars["ENUM_TIMERS_ITEM"] = set(sorted(genVars["ENUM_TIMERS_ITEM"]))
+    # NOTE: collections are converted to sorted lists (never iterate a set) so the output does not depend on
+    # the interpreter hash randomization
+    genVars["ENUM_TIMERS_ITEM"] = sorted(genVars["ENUM_TIMERS_ITEM"])
 
     # register timers which don't have corresponding actions, but have defined events (such timers are usually started from code)
-    for curEventName in genVars["ENUM_EVENTS_ITEM"]:
+    for curEventName in sorted(genVars["ENUM_EVENTS_ITEM"]):
         if curEventName.startswith(TIMER_EVENT_PREFIX):
             newTimerName = curEventName[len(TIMER_EVENT_PREFIX):]
-            genVars["ENUM_TIMERS_ITEM"].add(newTimerName)
+            if newTimerName not in genVars["ENUM_TIMERS_ITEM"]:
+                genVars["ENUM_TIMERS_ITEM"].append(newTimerName)
+    genVars["ENUM_TIMERS_ITEM"].sort()
 
     for curTimerName in genVars["ENUM_TIMERS_ITEM"]:
         # generate 1 event per timer (most of them are probably already available since they were used somewhere in the HSM)
         genVars["ENUM_EVENTS_ITEM"].add(f"{TIMER_EVENT_PREFIX}{curTimerName}")
         genVars["REGISTER_TIMERS"].append(prepareRegisterTimerFunc(genVars["ENUM_EVENTS"], genVars["ENUM_TIMERS"], curTimerName))
 
-    genVars["ENUM_STATES_ITEM"] = sorted(genVars["ENUM_STATES_ITEM"])
-    genVars["ENUM_EVENTS_ITEM"] = set(sorted(genVars["ENUM_EVENTS_ITEM"]))
+    genVars["ENUM_EVENTS_ITEM"] = sorted(genVars["ENUM_EVENTS_ITEM"])
+
+    for curName in ["HSM_STATE_ACTIONS", "HSM_STATE_ENTERING_ACTIONS", "HSM_STATE_EXITING_ACTIONS",
+                    "HSM_TRANSITION_ACTIONS", "HSM_TRANSITION_CONDITIONS"]:
+        genVars[curName] = sorted(genVars[curName])
 
     generateFile(genVars, template_hpp, pathHpp)
     generateFile(genVars, template_cpp, pathCpp)

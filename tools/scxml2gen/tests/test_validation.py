@@ -226,12 +226,27 @@ def test_178_block_end_without_start(tool):
     assert "ERROR" in res.output
 
 
-@pytest.mark.xfail(strict=True, reason="SWR_HSM_178: a block without BLOCK_END is silently dropped")
 def test_178_block_start_without_end(tool):
     # lobster-trace: HSMCPP.SWR_HSM_178
     res = _template_run(tool, "~~~BLOCK:ENUM_STATES_ITEM~~~\n@ENUM_STATES_ITEM@\n")
     assert res.returncode != 0
     assert "ERROR" in res.output
+
+
+def test_178_unclosed_block_before_another_block(tool):
+    # lobster-trace: HSMCPP.SWR_HSM_178
+    res = _template_run(tool, "~~~BLOCK:ENUM_STATES_ITEM~~~\nx\n~~~BLOCK:ENUM_EVENTS_ITEM~~~\ny\n~~~BLOCK_END~~~\n")
+    assert res.returncode != 0
+    assert "ERROR" in res.output
+
+
+def test_178_missing_template_file(tool):
+    # lobster-trace: HSMCPP.SWR_HSM_178
+    res = tool.run("-code", "-s", tool.scxml('<state id="A"/>'), "-c", "Gen", "-thpp", tool.tmp / "none.tpl",
+                   "-tcpp", TEMPLATE_CPP, "-d", tool.out)
+    assert res.returncode != 0
+    assert "ERROR" in res.output and "none.tpl" in res.output
+    assert "Traceback" not in res.output
 
 
 def test_179_transition_without_event_warns(tool):

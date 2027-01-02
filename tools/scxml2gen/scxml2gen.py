@@ -3,6 +3,7 @@
 
 import os
 import re
+import sys
 import xml.etree.ElementTree as ET
 import argparse
 
@@ -566,48 +567,67 @@ def applyGenVariablesToLine(genVars, line):
     return newLine
 
 
-def generateFile(genVars, templatePath, destPath):
+def renderTemplate(genVars, templatePath):
     # lobster-trace: HSMCPP.SWR_HSM_178
     # lobster-trace: HSMCPP.SWR_HSM_193
     # lobster-trace: HSMCPP.SWR_HSM_195
-    with open(templatePath, "r") as fileTemplate:
-        with open(destPath, "w") as fileDestination:
-            currentBlock = None
-            currentBlockVariable = None
+    # the whole template is expanded in memory so that errors are found before any file is written
+    result = ""
+    currentBlock = None
+    currentBlockVariable = None
 
-            for templateLine in fileTemplate:
-                # ~~~BLOCK:variable~~~
-                # ... repeat this code for each variable value ...
-                # ~~~BLOCK:END~~~
-                if templateLine.startswith("~~~BLOCK:"):
-                    currentBlockVariable = templateLine[len("~~~BLOCK:"):][:-4]
-                    if currentBlockVariable in genVars:
-                        currentBlock = []
-                    else:
-                        print(f"ERROR: BLOCK variable <{currentBlockVariable}> is not supported")
-                        exit(6)
-                elif templateLine.startswith("~~~BLOCK_END~~~"):
-                    if currentBlockVariable:
-                        templateLine = ""
-                        blockItemIndex = 0
-                        for curVariableValue in genVars[currentBlockVariable]:
-                            for blockLine in currentBlock:
-                                blockLine = applySingleVariableToLine(blockLine, currentBlockVariable, curVariableValue)
-                                blockLine = applySingleVariableToLine(blockLine, "BLOCK_ITEM_INDEX", str(blockItemIndex))
-                                templateLine += applyGenVariablesToLine(genVars, blockLine)
-                                blockItemIndex += 1
+    try:
+        with open(templatePath, "r") as fileTemplate:
+            templateLines = fileTemplate.readlines()
+    except OSError as err:
+        print(f"ERROR: can't read template [{templatePath}]: {err}")
+        sys.exit(6)
 
-                        currentBlock = None
-                        currentBlockVariable = None
-                        fileDestination.writelines(templateLine)
-                    else:
-                        print("ERROR: BLOCK_END was found, but there is no BLOCK BEGIN")
-                        exit(6)
-                elif currentBlockVariable:
-                    currentBlock.append(templateLine)
-                else:
-                    templateLine = applyGenVariablesToLine(genVars, templateLine)
-                    fileDestination.writelines(templateLine)
+    for templateLine in templateLines:
+        # ~~~BLOCK:variable~~~
+        # ... repeat this code for each variable value ...
+        # ~~~BLOCK_END~~~
+        if templateLine.startswith("~~~BLOCK:"):
+            if currentBlockVariable:
+                print(f"ERROR: BLOCK <{currentBlockVariable}> is not closed with BLOCK_END [{templatePath}]")
+                sys.exit(6)
+            currentBlockVariable = templateLine[len("~~~BLOCK:"):][:-4]
+            if currentBlockVariable in genVars:
+                currentBlock = []
+            else:
+                print(f"ERROR: BLOCK variable <{currentBlockVariable}> is not supported [{templatePath}]")
+                sys.exit(6)
+        elif templateLine.startswith("~~~BLOCK_END~~~"):
+            if currentBlockVariable:
+                blockItemIndex = 0
+                for curVariableValue in genVars[currentBlockVariable]:
+                    for blockLine in currentBlock:
+                        blockLine = applySingleVariableToLine(blockLine, currentBlockVariable, curVariableValue)
+                        blockLine = applySingleVariableToLine(blockLine, "BLOCK_ITEM_INDEX", str(blockItemIndex))
+                        result += applyGenVariablesToLine(genVars, blockLine)
+                        blockItemIndex += 1
+
+                currentBlock = None
+                currentBlockVariable = None
+            else:
+                print(f"ERROR: BLOCK_END was found, but there is no BLOCK BEGIN [{templatePath}]")
+                sys.exit(6)
+        elif currentBlockVariable:
+            currentBlock.append(templateLine)
+        else:
+            result += applyGenVariablesToLine(genVars, templateLine)
+
+    if currentBlockVariable:
+        print(f"ERROR: BLOCK <{currentBlockVariable}> is not closed with BLOCK_END [{templatePath}]")
+        sys.exit(6)
+    return result
+
+
+def generateFile(genVars, templatePath, destPath):
+    # lobster-trace: HSMCPP.SWR_HSM_193
+    text = renderTemplate(genVars, templatePath)
+    with open(destPath, "w") as fileDestination:
+        fileDestination.write(text)
 
 
 def prepareHsmcppTransitionCallbackDeclaration(funcName):

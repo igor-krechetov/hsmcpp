@@ -231,12 +231,12 @@ def parseScxmlStates(parentElement, rootDir, namePrefix):
                       f"doesnt have target (parent state [{parentElement.attrib.get('id', 'scxml')}])\n{dumpXmlElement(parentElement)}")
                 sys.exit(3)
 
-    # default initial state: first child state in document order (parallel states enter all children;
+    # default initial state: first child state in document order (a final state cannot be initial; parallel states enter all children;
     # composed parents get their initial state from the included file)
     if (len(initialStates) == 0) and (getTag(parentElement.tag) != "parallel") \
             and ('src' not in parentElement.attrib) and (xmlFind(parentElement, "include") is None):
         for curChild in parentElement:
-            if (getTag(curChild.tag) in ["state", "parallel", "final"]) and ("id" in curChild.attrib):
+            if (getTag(curChild.tag) in ["state", "parallel"]) and ("id" in curChild.attrib):
                 initialStates = [namePrefix + curChild.attrib["id"]]
                 break
 
@@ -514,6 +514,38 @@ def validateModel(hsm, scxmlPath):
         print(curError)
     if len(errors) > 0:
         sys.exit(3)
+
+
+def listIncludedFiles(path):
+    # lobster-trace: HSMCPP.SWR_HSM_207
+    # returns the files an SCXML file includes directly or indirectly (state src attribute, xi:include href),
+    # without the file itself. Used by build systems as dependency list, so files which cannot be read or do not
+    # exist are skipped here (they are reported when the code is generated).
+    included = []
+    pending = [os.path.normpath(path)]
+    visited = set([os.path.realpath(path)])
+
+    while len(pending) > 0:
+        current = pending.pop(0)
+        try:
+            root = ET.parse(current).getroot()
+        except (ET.ParseError, OSError, UnicodeDecodeError):
+            continue
+
+        for elem in root.iter():
+            ref = None
+            if (getTag(elem.tag) in ["state", "parallel"]) and ("src" in elem.attrib):
+                ref = elem.attrib["src"]
+            elif (getTag(elem.tag) == "include") and ("href" in elem.attrib):
+                ref = elem.attrib["href"]
+
+            if ref is not None:
+                refPath = os.path.normpath(os.path.join(os.path.dirname(current), ref))
+                if os.path.isfile(refPath) and (os.path.realpath(refPath) not in visited):
+                    visited.add(os.path.realpath(refPath))
+                    included.append(refPath)
+                    pending.append(refPath)
+    return included
 
 
 # ==========================================================================================================
@@ -1416,10 +1448,18 @@ if __name__ == "__main__":
     parser.add_argument('-dest_dir', '-d', type=str,
                         help='path to folder where to store generated files (ignored if -dest_hpp and -dest_cpp are provided)')
 
+    parser.add_argument('-print_deps', action="store_true",
+                        help='only print the SCXML files included (directly or indirectly) by -scxml, one path per line, '
+                             'and exit (used by the CMake integration to track dependencies)')
     parser.add_argument('-left2right', '-l2r', action="store_true", help='generate Plantuml diagram with left to right layout (only for -plantuml)')
     parser.add_argument('-out', '-o', type=str, help='path for storing generated Plantuml file (only for -plantuml)')
 
     args = parser.parse_args()
+
+    if args.print_deps:
+        for curFile in listIncludedFiles(args.scxml):
+            print(os.path.abspath(curFile))
+        sys.exit(0)
 
     if args.code:
         if (args.scxml is None) or (args.class_name is None) or (args.template_hpp is None) or (

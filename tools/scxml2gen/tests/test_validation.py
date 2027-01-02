@@ -140,6 +140,13 @@ def test_175_composite_default_initial_is_first_child(tool):
     assert "registerSubstateEntryPoint(GenStates::P, GenStates::C2)" not in cpp
 
 
+def test_175_final_state_is_never_the_default(tool):
+    # lobster-trace: HSMCPP.SWR_HSM_175
+    _, cpp = tool.generate('<state id="P"><final id="Fin"/><state id="C1"/></state>', attrs='initial="P"')
+    assert "registerSubstateEntryPoint(GenStates::P, GenStates::C1)" in cpp
+    assert "registerFinalState<GenBase>(GenStates::Fin," in cpp
+
+
 def test_175_parallel_has_no_single_default(tool):
     # lobster-trace: HSMCPP.SWR_HSM_175
     _, cpp = tool.generate('<parallel id="P"><state id="C1"/><state id="C2"/></parallel>', attrs='initial="P"')

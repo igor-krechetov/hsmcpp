@@ -108,6 +108,7 @@ jobs:
       platform: 'ubuntu'
       install_qt: 'ON'
       install_glibmm: 'ON'
+      python_tests_recipe: 'test_scxml2gen'
 
   # --------------------------------------------------------
   # Validate TRLC requirements, render the requirements HTML + LOBSTER coverage
@@ -120,7 +121,6 @@ jobs:
     uses: igor-krechetov/hsm-github-workflows/.github/workflows/requirements.yml@main
     with:
       generate_coverage: 'ON'
-      python_tests_recipe: 'test_scxml2gen'
 
   # --------------------------------------------------------
   sast:

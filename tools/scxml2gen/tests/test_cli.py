@@ -278,3 +278,58 @@ def test_168_successful_run_leaves_no_temporary_files(tool):
     # lobster-trace: HSMCPP.SWR_HSM_168
     assert tool.code(tool.scxml(BODY)).returncode == 0
     assert sorted(p.name for p in tool.out.iterdir()) == ["GenBase.cpp", "GenBase.hpp"]
+
+
+def _main(*argv):
+    """Call scxml2gen.main() in-process; returns the exit status (0 when it returns normally)."""
+    import scxml2gen
+    try:
+        scxml2gen.main([str(a) for a in argv])
+    except SystemExit as e:
+        return e.code if e.code is not None else 0
+    return 0
+
+
+def test_162_main_rejects_no_mode_and_both_modes(tool):
+    # lobster-trace: HSMCPP.SWR_HSM_162
+    src = tool.scxml(BODY)
+    assert _main("-s", src) != 0
+    assert _main("-code", "-plantuml", "-s", src) != 0
+
+
+def test_162_main_plantuml_mode(tool):
+    # lobster-trace: HSMCPP.SWR_HSM_162
+    assert _main("-plantuml", "-s", tool.scxml(BODY), "-o", tool.out / "d.puml") == 0
+    assert (tool.out / "d.puml").exists()
+
+
+def test_163_main_code_mode_with_output_directory(tool):
+    # lobster-trace: HSMCPP.SWR_HSM_163
+    assert _main("-code", "-s", tool.scxml(BODY), "-c", "Gen", "-thpp", TEMPLATE_HPP, "-tcpp", TEMPLATE_CPP,
+                 "-d", tool.out) == 0
+    assert (tool.out / "GenBase.hpp").exists() and (tool.out / "GenBase.cpp").exists()
+
+
+def test_163_main_code_mode_with_explicit_paths(tool):
+    # lobster-trace: HSMCPP.SWR_HSM_163
+    assert _main("-code", "-s", tool.scxml(BODY), "-c", "Gen", "-thpp", TEMPLATE_HPP, "-tcpp", TEMPLATE_CPP,
+                 "-dhpp", tool.out / "a.hpp", "-dcpp", tool.out / "a.cpp") == 0
+    assert (tool.out / "a.hpp").exists() and (tool.out / "a.cpp").exists()
+
+
+@pytest.mark.parametrize("extra", [
+    [],                                   # no output location
+    ["-dhpp", "x.hpp"],                   # only one explicit path
+    ["-dcpp", "x.cpp"],
+])
+def test_163_main_rejects_incomplete_output_location(tool, extra):
+    # lobster-trace: HSMCPP.SWR_HSM_163
+    assert _main("-code", "-s", tool.scxml(BODY), "-c", "Gen", "-thpp", TEMPLATE_HPP, "-tcpp", TEMPLATE_CPP, *extra) != 0
+
+
+def test_163_main_rejects_missing_class_name_and_templates(tool):
+    # lobster-trace: HSMCPP.SWR_HSM_163
+    src = tool.scxml(BODY)
+    assert _main("-code", "-s", src, "-thpp", TEMPLATE_HPP, "-tcpp", TEMPLATE_CPP, "-d", tool.out) != 0
+    assert _main("-code", "-s", src, "-c", "Gen", "-tcpp", TEMPLATE_CPP, "-d", tool.out) != 0
+    assert _main("-code", "-s", src, "-c", "Gen", "-thpp", TEMPLATE_HPP, "-d", tool.out) != 0

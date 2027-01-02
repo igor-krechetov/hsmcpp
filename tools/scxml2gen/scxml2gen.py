@@ -1417,7 +1417,10 @@ def generate_diagram(scxmlPath, out, left2right):
 
 # ==========================================================================================================
 # MAIN
-if __name__ == "__main__":
+def main(argv=None):
+    # lobster-trace: HSMCPP.SWR_HSM_162
+    # lobster-trace: HSMCPP.SWR_HSM_163
+    # argv: list of command line arguments (without the program name); None means sys.argv
     # CMD ARGUMENTS
     parser = argparse.ArgumentParser(description='State machine code/diagram generator')
     argsGenType = parser.add_mutually_exclusive_group(required=True)
@@ -1446,7 +1449,7 @@ if __name__ == "__main__":
     parser.add_argument('-left2right', '-l2r', action="store_true", help='generate Plantuml diagram with left to right layout (only for -plantuml)')
     parser.add_argument('-out', '-o', type=str, help='path for storing generated Plantuml file (only for -plantuml)')
 
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     if args.print_deps:
         for curFile in listIncludedFiles(args.scxml):
@@ -1478,3 +1481,7 @@ if __name__ == "__main__":
     else:
         print("ERROR: must specify -code or -plantuml")
         sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

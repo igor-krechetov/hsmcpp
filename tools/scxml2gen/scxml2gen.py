@@ -470,7 +470,6 @@ def validateModel(hsm, scxmlPath):
     # lobster-trace: HSMCPP.SWR_HSM_91
     # lobster-trace: HSMCPP.SWR_HSM_172
     # lobster-trace: HSMCPP.SWR_HSM_173
-    # lobster-trace: HSMCPP.SWR_HSM_176
     errors = []
     knownIds = set()
 
@@ -484,33 +483,6 @@ def validateModel(hsm, scxmlPath):
             if curTransition["target"] not in knownIds:
                 errors.append(f"ERROR: target state <{curTransition['target']}> of a transition of state "
                               f"<{curState['id']}> is not defined [{scxmlPath}]")
-
-    # a callback name must have one signature: void(args) for state-changed and transition callbacks,
-    # bool(args) for entering callbacks and guards, bool() for exiting callbacks
-    usage = {}
-
-    def addUsage(name, signature, role, stateId):
-        usage.setdefault(name, {}).setdefault(signature, []).append(f"{role} of <{stateId}>")
-
-    for curState in iterStates(hsm):
-        for key, signature, role in [("onstate", "void(args)", "state-changed callback"),
-                                     ("onentry", "bool(args)", "entering callback"),
-                                     ("onexit", "bool()", "exiting callback")]:
-            if key in curState:
-                addUsage(curState[key], signature, role, curState["id"])
-        for curTransition in curState["transitions"]:
-            if "callback" in curTransition:
-                addUsage(curTransition["callback"], "void(args)", "transition callback", curState["id"])
-            if "condition" in curTransition:
-                addUsage(curTransition["condition"][0], "bool(args)", "guard condition", curState["id"])
-        for curEntry in curState.get("initial_state_transitions", []):
-            if "condition" in curEntry:
-                addUsage(curEntry["condition"][0], "bool(args)", "guard condition", curState["id"])
-
-    for curName in usage:
-        if len(usage[curName]) > 1:
-            roles = "; ".join(f"{signature}: {', '.join(uses)}" for signature, uses in usage[curName].items())
-            errors.append(f"ERROR: callback <{curName}> is used with different signatures ({roles}) [{scxmlPath}]")
 
     for curError in errors:
         print(curError)
@@ -698,29 +670,57 @@ def generateFile(genVars, templatePath, destPath):
     writeFilesAtomically([(destPath, renderTemplate(genVars, templatePath))])
 
 
-def prepareHsmcppTransitionCallbackDeclaration(funcName):
+# callback roles: the parameter list of a role decides which method a callback name shares with other roles
+CB_ARGS_ROLES = ["changed", "enter", "transition", "guard"]  # (const VariantVector_t&); order = declaration section priority
+CB_DECL_SECTIONS = {"changed": "HSM_STATE_ACTIONS", "enter": "HSM_STATE_ENTERING_ACTIONS",
+                    "transition": "HSM_TRANSITION_ACTIONS", "guard": "HSM_TRANSITION_CONDITIONS"}
+CB_BOOL_ROLES = ("enter", "guard")
+
+# callback name -> set of roles it is used in (filled by collectCallbackRoles for the model being generated)
+callbackRoles = {}
+
+
+def collectCallbackRoles(hsm):
+    # lobster-trace: HSMCPP.SWR_HSM_176
+    roles = {}
+    for curState in iterStates(hsm):
+        for key, role in [("onstate", "changed"), ("onentry", "enter"), ("onexit", "exit")]:
+            if key in curState:
+                roles.setdefault(curState[key], set()).add(role)
+        for curTransition in curState["transitions"]:
+            if "callback" in curTransition:
+                roles.setdefault(curTransition["callback"], set()).add("transition")
+            if "condition" in curTransition:
+                roles.setdefault(curTransition["condition"][0], set()).add("guard")
+        for curEntry in curState.get("initial_state_transitions", []):
+            if "condition" in curEntry:
+                roles.setdefault(curEntry["condition"][0], set()).add("guard")
+    return roles
+
+
+def callbackReturnsBool(name):
+    return len(callbackRoles[name] & set(CB_BOOL_ROLES)) > 0
+
+
+def callbackIsOverloaded(name):
+    return ("exit" in callbackRoles[name]) and (len(callbackRoles[name] & set(CB_ARGS_ROLES)) > 0)
+
+
+def callbackNeedsWrapper(role, name):
+    # a method returning bool cannot be bound through a pointer to a method returning void
+    return (role in ("changed", "transition")) and callbackReturnsBool(name)
+
+
+def prepareCallbackDeclarations(genVars):
     # lobster-trace: HSMCPP.SWR_HSM_190
-    return f"virtual void {funcName}(const hsmcpp::VariantVector_t& args) = 0;"
-
-
-def prepareHsmcppConditionCallbackDeclaration(funcName):
-    # lobster-trace: HSMCPP.SWR_HSM_190
-    return f"virtual bool {funcName}(const hsmcpp::VariantVector_t& args) = 0;"
-
-
-def prepareHsmcppStateCallbackDeclaration(funcName):
-    # lobster-trace: HSMCPP.SWR_HSM_190
-    return f"virtual void {funcName}(const hsmcpp::VariantVector_t& args) = 0;"
-
-
-def prepareHsmcppStateEnterCallbackDeclaration(funcName):
-    # lobster-trace: HSMCPP.SWR_HSM_190
-    return f"virtual bool {funcName}(const hsmcpp::VariantVector_t& args) = 0;"
-
-
-def prepareHsmcppStateExitCallbackDeclaration(funcName):
-    # lobster-trace: HSMCPP.SWR_HSM_190
-    return f"virtual bool {funcName}() = 0;"
+    # lobster-trace: HSMCPP.SWR_HSM_176
+    for curName, roles in callbackRoles.items():
+        argRoles = [r for r in CB_ARGS_ROLES if r in roles]
+        if len(argRoles) > 0:
+            retType = "bool" if callbackReturnsBool(curName) else "void"
+            genVars[CB_DECL_SECTIONS[argRoles[0]]].add(f"virtual {retType} {curName}(const hsmcpp::VariantVector_t& args) = 0;")
+        if "exit" in roles:
+            genVars["HSM_STATE_EXITING_ACTIONS"].add(f"virtual bool {curName}() = 0;")
 
 
 def prepareRegisterTimerFunc(eventsEnum, timersEnum, timerName):
@@ -753,29 +753,43 @@ def prepareRegisterActionFunction(state, eventsEnum, timersEnum, trigger, action
     return func
 
 
-def prepareTransitionCallbackPtr(name):
+_CB_PTR_TYPES = {"transition": "TransitionCallbackPtr_t", "guard": "TransitionConditionCallbackPtr_t",
+                 "changed": "StateChangedCallbackPtr_t", "enter": "StateEnterCallbackPtr_t", "exit": "StateExitCallbackPtr_t"}
+
+
+def prepareCallbackPtr(role, name):
     # lobster-trace: HSMCPP.SWR_HSM_183
-    return f"static_cast<{genVars['CLASS_NAME']}TransitionCallbackPtr_t>(&{genVars['CLASS_NAME']}::{name})"
+    # lobster-trace: HSMCPP.SWR_HSM_185
+    # a plain transition callback is passed as &Class::name unless the name is overloaded
+    if (role == "transition") and not callbackIsOverloaded(name):
+        return f"&{genVars['CLASS_NAME']}::{name}"
+    return f"static_cast<{genVars['CLASS_NAME']}{_CB_PTR_TYPES[role]}>(&{genVars['CLASS_NAME']}::{name})"
 
 
-def prepareTransitionConditionCallbackPtr(name):
+def prepareCallbackWrapper(role, name):
     # lobster-trace: HSMCPP.SWR_HSM_183
-    return f"static_cast<{genVars['CLASS_NAME']}TransitionConditionCallbackPtr_t>(&{genVars['CLASS_NAME']}::{name})"
-
-
-def prepareStateChangedCallbackPtr(name):
     # lobster-trace: HSMCPP.SWR_HSM_185
-    return f"static_cast<{genVars['CLASS_NAME']}StateChangedCallbackPtr_t>(&{genVars['CLASS_NAME']}::{name})"
+    # lambda with the exact std::function signature of the role; overload resolution happens in the call
+    if role == "exit":
+        return f"[this]() {{ return {name}(); }}"
+    ret = "return " if role in CB_BOOL_ROLES else ""
+    return f"[this](const hsmcpp::VariantVector_t& args) {{ {ret}{name}(args); }}"
 
 
-def prepareStateEnterCallbackPtr(name):
-    # lobster-trace: HSMCPP.SWR_HSM_185
-    return f"static_cast<{genVars['CLASS_NAME']}StateEnterCallbackPtr_t>(&{genVars['CLASS_NAME']}::{name})"
-
-
-def prepareStateExitCallbackPtr(name):
-    # lobster-trace: HSMCPP.SWR_HSM_185
-    return f"static_cast<{genVars['CLASS_NAME']}StateExitCallbackPtr_t>(&{genVars['CLASS_NAME']}::{name})"
+def prepareCallbackArgs(usages):
+    # usages: list of (role, name) in registration order, None for an absent callback.
+    # Returns (handlerForm, [expr...]): pointers with "this" in front, or std::function wrappers when any of
+    # the callbacks needs a wrapper
+    wrapped = any((u is not None) and callbackNeedsWrapper(u[0], u[1]) for u in usages)
+    exprs = []
+    for curUsage in usages:
+        if curUsage is None:
+            exprs.append("nullptr")
+        elif wrapped:
+            exprs.append(prepareCallbackWrapper(*curUsage))
+        else:
+            exprs.append(prepareCallbackPtr(*curUsage))
+    return (not wrapped), exprs
 
 
 def generateCppCode(hsm, pathHpp, pathCpp, class_name, class_suffix, template_hpp, template_cpp):
@@ -821,7 +835,8 @@ def generateCppCode(hsm, pathHpp, pathCpp, class_name, class_suffix, template_hp
             genVars['INITIAL_STATE'] = curState['id']
             break
 
-    definedCallbacks = []
+    callbackRoles.clear()
+    callbackRoles.update(collectCallbackRoles(hsm))
 
     while len(pendingStates) > 0:
         substates = []
@@ -847,10 +862,8 @@ def generateCppCode(hsm, pathHpp, pathCpp, class_name, class_suffix, template_hp
                                 defaultTransition = curSubstate['transitions'][0]
                                 defaultTarget = f", {getStateEnumValue(genVars, defaultTransition['target'])}"
                                 if 'callback' in defaultTransition:
-                                    if defaultTransition['callback'] not in definedCallbacks:
-                                        genVars["HSM_TRANSITION_ACTIONS"].add(prepareHsmcppTransitionCallbackDeclaration(defaultTransition['callback']))
-                                        definedCallbacks.append(defaultTransition['callback'])
-                                    historyCallback += f", &{genVars['CLASS_NAME']}::{defaultTransition['callback']}"
+                                    handlerForm, exprs = prepareCallbackArgs([("transition", defaultTransition['callback'])])
+                                    historyCallback += f", this, {exprs[0]}" if handlerForm else f", {exprs[0]}"
 
                             genVars["REGISTER_SUBSTATES"].append(f"registerHistory({getStateEnumValue(genVars, curState['id'])}, " +
                                                                  f"{getStateEnumValue(genVars, curSubstate['id'])}, " +
@@ -877,8 +890,7 @@ def generateCppCode(hsm, pathHpp, pathCpp, class_name, class_suffix, template_hp
                                                 currentCondition = f", hsmcpp::INVALID_HSM_EVENT_ID"
 
                                             if transitionHasCallback is True:
-                                                genVars["HSM_TRANSITION_CONDITIONS"].add(prepareHsmcppConditionCallbackDeclaration(curTransition['condition'][0]))
-                                                currentCondition += f", this, {prepareTransitionConditionCallbackPtr(curTransition['condition'][0])}"
+                                                currentCondition += f", this, {prepareCallbackPtr('guard', curTransition['condition'][0])}"
                                                 currentCondition += f", {curTransition['condition'][1]}"
                                             initialStateConditions.append(currentCondition)
                                 else:
@@ -897,28 +909,13 @@ def generateCppCode(hsm, pathHpp, pathCpp, class_name, class_suffix, template_hp
 
             genVars["ENUM_STATES_ITEM"].append([curState['id']])
             registerCallbacks = ""
+            handlerForm = True
 
-            if 'onstate' in curState:
-                if curState['onstate'] not in definedCallbacks:
-                    genVars["HSM_STATE_ACTIONS"].add(prepareHsmcppStateCallbackDeclaration(curState['onstate']))
-                    definedCallbacks.append(curState['onstate'])
-                registerCallbacks += f", {prepareStateChangedCallbackPtr(curState['onstate'])}"
-            else:
-                registerCallbacks += ", nullptr"
-
-            if 'onentry' in curState:
-                if curState['onentry'] not in definedCallbacks:
-                    genVars["HSM_STATE_ENTERING_ACTIONS"].add(prepareHsmcppStateEnterCallbackDeclaration(curState['onentry']))
-                    definedCallbacks.append(curState['onentry'])
-                registerCallbacks += f", {prepareStateEnterCallbackPtr(curState['onentry'])}"
-            else:
-                registerCallbacks += ", nullptr"
-
-            if 'onexit' in curState:
-                genVars["HSM_STATE_EXITING_ACTIONS"].add(prepareHsmcppStateExitCallbackDeclaration(curState['onexit']))
-                registerCallbacks += f", {prepareStateExitCallbackPtr(curState['onexit'])}"
-            else:
-                registerCallbacks += ", nullptr"
+            stateUsages = [(role, curState[key]) if key in curState else None
+                           for key, role in [('onstate', 'changed'), ('onentry', 'enter'), ('onexit', 'exit')]]
+            if any(u is not None for u in stateUsages):
+                handlerForm, exprs = prepareCallbackArgs(stateUsages)
+                registerCallbacks = (", this, " if handlerForm else ", ") + ", ".join(exprs)
 
             if 'actions' in curState:
                 for actionTrigger in curState['actions']:
@@ -934,42 +931,32 @@ def generateCppCode(hsm, pathHpp, pathCpp, class_name, class_suffix, template_hp
                                                                                          actionTrigger,
                                                                                          curAction))
 
-            if "&" in registerCallbacks:
-                registerCallbacks = ", this" + registerCallbacks
-            else:
-                registerCallbacks = ""
-
             if (curState["type"] != STATETYPE_HISTORY):
+                registerStateTemplate = f"<{genVars['CLASS_NAME']}>" if handlerForm else ""
                 if curState["type"] == STATETYPE_FINAL:
                     if "final_event" in curState:
                         genVars["ENUM_EVENTS_ITEM"].add(curState['final_event'])
                         finalEventID = f"{getEventEnumValue(genVars, curState['final_event'])}"
                     else:
                         finalEventID = "hsmcpp::INVALID_HSM_EVENT_ID"
-                    genVars["REGISTER_STATES"].append(f"registerFinalState<{genVars['CLASS_NAME']}>({getStateEnumValue(genVars, curState['id'])}, {finalEventID}{registerCallbacks});")
+                    genVars["REGISTER_STATES"].append(f"registerFinalState{registerStateTemplate}({getStateEnumValue(genVars, curState['id'])}, {finalEventID}{registerCallbacks});")
                 else:
-                    genVars["REGISTER_STATES"].append(f"registerState<{genVars['CLASS_NAME']}>({getStateEnumValue(genVars, curState['id'])}{registerCallbacks});")
+                    genVars["REGISTER_STATES"].append(f"registerState{registerStateTemplate}({getStateEnumValue(genVars, curState['id'])}{registerCallbacks});")
 
                 for curTransition in curState["transitions"]:
                     registerCallbacks = ""
                     genVars["ENUM_EVENTS_ITEM"].add(curTransition['event'])
 
-                    if 'callback' in curTransition:
-                        if curTransition['callback'] not in definedCallbacks:
-                            genVars["HSM_TRANSITION_ACTIONS"].add(prepareHsmcppTransitionCallbackDeclaration(curTransition['callback']))
-                            definedCallbacks.append(curTransition['callback'])
-                        registerCallbacks += f", &{genVars['CLASS_NAME']}::{curTransition['callback']}"
-                    else:
-                        registerCallbacks += ", nullptr"
-
+                    transitionUsages = [("transition", curTransition['callback']) if 'callback' in curTransition else None]
                     if 'condition' in curTransition:
-                        genVars["HSM_TRANSITION_CONDITIONS"].add(prepareHsmcppConditionCallbackDeclaration(curTransition['condition'][0]))
-                        registerCallbacks += f", {prepareTransitionConditionCallbackPtr(curTransition['condition'][0])}, {curTransition['condition'][1]}"
+                        transitionUsages.append(("guard", curTransition['condition'][0]))
+                    handlerForm = True
 
-                    if "&" in registerCallbacks:
-                        registerCallbacks = ", this" + registerCallbacks
-                    else:
-                        registerCallbacks = ""
+                    if any(u is not None for u in transitionUsages):
+                        handlerForm, exprs = prepareCallbackArgs(transitionUsages)
+                        registerCallbacks = (", this, " if handlerForm else ", ") + ", ".join(exprs)
+                        if 'condition' in curTransition:
+                            registerCallbacks += f", {curTransition['condition'][1]}"
 
                     # check if it's a self-transition
                     if curState["id"] == curTransition["target"]:
@@ -981,7 +968,7 @@ def generateCppCode(hsm, pathHpp, pathCpp, class_name, class_suffix, template_hp
                         transitionStates = f"{getStateEnumValue(genVars, curState['id'])}, {getStateEnumValue(genVars, curTransition['target'])}"
                         transitionType = ""
 
-                    if len(registerCallbacks) > 0:
+                    if (len(registerCallbacks) > 0) and handlerForm:
                         registerTemplate = f"<{genVars['CLASS_NAME']}>"
                     else:
                         registerTemplate = ""
@@ -1011,6 +998,8 @@ def generateCppCode(hsm, pathHpp, pathCpp, class_name, class_suffix, template_hp
         genVars["REGISTER_TIMERS"].append(prepareRegisterTimerFunc(genVars["ENUM_EVENTS"], genVars["ENUM_TIMERS"], curTimerName))
 
     genVars["ENUM_EVENTS_ITEM"] = sorted(genVars["ENUM_EVENTS_ITEM"])
+
+    prepareCallbackDeclarations(genVars)
 
     for curName in ["HSM_STATE_ACTIONS", "HSM_STATE_ENTERING_ACTIONS", "HSM_STATE_EXITING_ACTIONS",
                     "HSM_TRANSITION_ACTIONS", "HSM_TRANSITION_CONDITIONS"]:

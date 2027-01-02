@@ -96,7 +96,7 @@ def test_184_history_without_type_is_shallow(tool):
 def test_184_history_default_target_and_callback(tool):
     # lobster-trace: HSMCPP.SWR_HSM_184
     line = _history(tool, 'type="deep"', '<transition target="C"><script>histCb</script></transition>')
-    assert "HistoryType::DEEP, GenStates::C, &GenBase::histCb);" in line
+    assert "HistoryType::DEEP, GenStates::C, this, &GenBase::histCb);" in line
     assert line.count("(") == line.count(")")
 
 

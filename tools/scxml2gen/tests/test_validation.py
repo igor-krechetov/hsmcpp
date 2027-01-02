@@ -154,21 +154,56 @@ def test_175_parallel_has_no_single_default(tool):
     assert "registerSubstateEntryPoint(GenStates::P, GenStates::C2)" in cpp
 
 
-@pytest.mark.parametrize("body", [
-    # same name as guard (bool, args) and as transition callback (void, args)
-    '<state id="A"><transition event="E" target="A" cond="dup is true"><script>dup</script></transition></state>',
-    # same name as entering (bool, args) and exiting (bool, no args) callback
-    '<state id="A"><onentry><script>dup</script></onentry><onexit><script>dup</script></onexit></state>',
-])
-def test_176_inconsistent_callback_usage(tool, body):
-    # lobster-trace: HSMCPP.SWR_HSM_176
-    fails(tool, body, needle="dup")
+ARGS = "const hsmcpp::VariantVector_t& args"
 
 
-def test_176_history_callback_conflicts_with_guard(tool):
+def test_176_guard_and_transition_callback_share_one_bool_method(tool):
     # lobster-trace: HSMCPP.SWR_HSM_176
-    fails(tool, '<state id="P"><history id="H" type="deep"><transition target="C"><script>dup</script></transition></history>'
-                '<state id="C"><transition event="E" target="C" cond="dup"/></state></state>', needle="dup")
+    hpp, cpp = tool.generate('<state id="A"><transition event="E" target="A" cond="dup is true"><script>dup</script></transition></state>')
+    assert hpp.count(f"dup({ARGS})") == 1
+    assert f"virtual bool dup({ARGS}) = 0;" in hpp
+    # the transition slot takes a void callback, so the bool method is wrapped
+    assert "[this](const hsmcpp::VariantVector_t& args) { dup(args); }" in cpp
+    assert "[this](const hsmcpp::VariantVector_t& args) { return dup(args); }" in cpp
+
+
+def test_176_guard_and_entering_callback_declared_once(tool):
+    # lobster-trace: HSMCPP.SWR_HSM_176
+    hpp, _ = tool.generate('<state id="A"><onentry><script>dup</script></onentry>'
+                           '<transition event="E" target="A" cond="dup is true"/></state>')
+    assert hpp.count("dup(") == 1
+
+
+def test_176_void_roles_share_one_void_method(tool):
+    # lobster-trace: HSMCPP.SWR_HSM_176
+    hpp, cpp = tool.generate('<state id="A"><invoke srcexpr="dup"/><transition event="E" target="A"><script>dup</script></transition></state>')
+    assert f"virtual void dup({ARGS}) = 0;" in hpp and hpp.count("dup(") == 1
+    assert "[this]" not in cpp
+
+
+def test_176_exiting_and_entering_use_two_overloads(tool):
+    # lobster-trace: HSMCPP.SWR_HSM_176
+    hpp, cpp = tool.generate('<state id="A"><onentry><script>dup</script></onentry><onexit><script>dup</script></onexit></state>')
+    assert f"virtual bool dup({ARGS}) = 0;" in hpp
+    assert "virtual bool dup() = 0;" in hpp
+    assert "static_cast<GenBaseStateEnterCallbackPtr_t>(&GenBase::dup)" in cpp
+    assert "static_cast<GenBaseStateExitCallbackPtr_t>(&GenBase::dup)" in cpp
+
+
+def test_176_exiting_and_void_role_overloads(tool):
+    # lobster-trace: HSMCPP.SWR_HSM_176
+    hpp, cpp = tool.generate('<state id="A"><onexit><script>dup</script></onexit>'
+                             '<transition event="E" target="A"><script>dup</script></transition></state>')
+    assert f"virtual void dup({ARGS}) = 0;" in hpp and "virtual bool dup() = 0;" in hpp
+    assert "static_cast<GenBaseTransitionCallbackPtr_t>(&GenBase::dup)" in cpp
+
+
+def test_176_history_callback_shared_with_guard(tool):
+    # lobster-trace: HSMCPP.SWR_HSM_176
+    hpp, cpp = tool.generate('<state id="P"><history id="H" type="deep"><transition target="C"><script>dup</script></transition></history>'
+                             '<state id="C"><transition event="E" target="C" cond="dup"/></state></state>', attrs='initial="P"')
+    assert hpp.count(f"dup({ARGS})") == 1
+    assert "{ dup(args); }" in next(l for l in cpp.splitlines() if "registerHistory" in l)
 
 
 def test_176_same_role_reuse_is_accepted(tool):
@@ -326,3 +361,22 @@ def test_209_guard_forms(tool, cond, expected):
 def test_209_other_cond_values_rejected(tool, cond):
     # lobster-trace: HSMCPP.SWR_HSM_209
     fails(tool, f'<state id="A"><transition event="E" target="A" cond="{cond}"/></state>')
+
+
+def test_176_shared_callbacks_compile(tool):
+    # lobster-trace: HSMCPP.SWR_HSM_176
+    import shutil
+    import subprocess
+    from conftest import TOOL_DIR
+    gxx = shutil.which("g++")
+    if gxx is None:
+        pytest.skip("g++ not available")
+    hpp, cpp = tool.generate(
+        '<state id="A"><invoke srcexpr="s"/><onentry><script>s</script></onentry><onexit><script>s</script></onexit>'
+        '<transition event="E" target="B" cond="s is true"><script>s</script></transition></state>'
+        '<state id="B"><history id="H"><transition target="C"><script>s</script></transition></history>'
+        '<state id="C"><onexit><script>t</script></onexit><transition event="F" target="C"><script>t</script></transition></state></state>',
+        attrs='initial="A"')
+    proc = subprocess.run([gxx, "-std=c++11", "-fsyntax-only", f"-I{TOOL_DIR.parent.parent / 'include'}", f"-I{tool.out}",
+                           str(tool.out / "GenBase.cpp")], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr

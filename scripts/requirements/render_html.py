@@ -147,6 +147,8 @@ def load_static_links():
                 bucket.setdefault(_req_uid_from_ref(ref), []).append(label)
 
     ingest(build_req / "code.lobster", code_by_req)
+    ingest(build_req / "code_py.lobster", code_by_req)
+    ingest(build_req / "tests_py.lobster", tests_by_req)
     # Always the STATIC test links (never the runtime tests.lobster that
     # req_trace writes), so the requirements doc reflects design intent only.
     static_tests = build_req / "tests_static.lobster"

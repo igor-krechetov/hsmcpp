@@ -3,6 +3,8 @@
 
 import os
 import re
+import sys
+import tempfile
 import xml.etree.ElementTree as ET
 import argparse
 
@@ -14,13 +16,23 @@ STATETYPE_REGULAR = "regular"
 
 TIMER_EVENT_PREFIX = "ON_TIMER_"
 
+# reserved words of C++ up to C++20
+CPP_KEYWORDS = frozenset("""alignas alignof and and_eq asm auto bitand bitor bool break case catch char char8_t char16_t
+    char32_t class compl concept const const_cast consteval constexpr constinit continue co_await co_return co_yield
+    decltype default delete do double dynamic_cast else enum explicit export extern false float for friend goto if
+    inline int long mutable namespace new noexcept not not_eq nullptr operator or or_eq private protected public
+    register reinterpret_cast requires return short signed sizeof static static_assert static_cast struct switch
+    template this thread_local throw true try typedef typeid typename union unsigned using virtual void volatile
+    wchar_t while xor xor_eq""".split())
+
 # ==========================================================================================================
 # FUNCTIONS
 def isStateActionDefinition(identifier):
+    # lobster-trace: HSMCPP.SWR_HSM_210
     isAction = False
     actionFunc = ""
     actionArgs = []
-    p = re.compile("^(start_timer|stop_timer|restart_timer|transition)\((.*)\)$")
+    p = re.compile(r"^(start_timer|stop_timer|restart_timer|transition)\((.*)\)$")
     m = p.match(identifier)
     if m is not None:
         isAction = True
@@ -30,17 +42,22 @@ def isStateActionDefinition(identifier):
 
 
 def validateIdentifier(identifier):
+    # lobster-trace: HSMCPP.SWR_HSM_171
     isCorrect = False
-    p = re.compile("^[a-zA-Z_]+[\w]*$")
-    if p.match(identifier) is None:
+    p = re.compile("[a-zA-Z_][a-zA-Z0-9_]*")
+    if p.fullmatch(identifier) is None:
         print(f"ERROR: <{identifier}> is not a valid C++ identifier (only digits, underscores, lowercase and uppercase Latin letters are permitted)")
-        exit(3)
+        sys.exit(3)
+    elif identifier in CPP_KEYWORDS:
+        print(f"ERROR: <{identifier}> is not a valid C++ identifier (it is a C++ keyword)")
+        sys.exit(3)
     else:
         isCorrect = True
     return isCorrect
 
 
 def getTag(str):
+    # lobster-exclude: XML namespace stripping helper, realizes no requirement on its own
     tag = str
     if "}" in tag:
         tag = str.partition("}")[2]
@@ -48,6 +65,9 @@ def getTag(str):
 
 
 def getCallbackName(elem):
+    # lobster-trace: HSMCPP.SWR_HSM_118
+    # lobster-trace: HSMCPP.SWR_HSM_179
+    # lobster-trace: HSMCPP.SWR_HSM_209
     callback = None
     if elem is not None:
         if (getTag(elem.tag) == "onentry") or (getTag(elem.tag) == "onexit"):
@@ -57,8 +77,11 @@ def getCallbackName(elem):
                 if elemCallback.text is not None:
                     foundScript = True
                     if isStateActionDefinition(elemCallback.text)[0] is False:
-                        callback = elemCallback.text
-                        break
+                        if callback is None:
+                            callback = elemCallback.text
+                        else:
+                            print(f"WARNING: skipping callback script <{elemCallback.text}> in {getTag(elem.tag)} element "
+                                  f"(only the first callback script <{callback}> is used)\n{dumpXmlElement(elem)}")
             if foundScript is False:
                 print(f"WARNING: skipping {getTag(elem.tag)} element because it doesn't have callback defined "
                       f"(<script> element is not defined or has empty value)\n{dumpXmlElement(elem)}")
@@ -81,14 +104,14 @@ def getCallbackName(elem):
                 callback = [temp[0].strip(" \t"), "true"]
             else:
                 print(f"ERROR: invalid 'cond' value (format: '<callback> is {{ true | false }}'): {elem.attrib['cond']}")
-                exit(3)
+                sys.exit(3)
 
     if callback is not None:
         if type(callback) is list:
             validateIdentifier(callback[0])
             if (callback[1] != "true") and (callback[1] != "false"):
                 print(f"ERROR: invalid 'cond' value (format: '<callback> is {{ true | false }}'): {elem.attrib['cond']}")
-                exit(3)
+                sys.exit(3)
         else:
             validateIdentifier(callback)
 
@@ -96,9 +119,11 @@ def getCallbackName(elem):
 
 
 def getStateActions(elem):
+    # lobster-trace: HSMCPP.SWR_HSM_186
+    # lobster-trace: HSMCPP.SWR_HSM_210
     actions = {}
     nodes = ["onentry", "onexit"]
-    p = re.compile("^(start_timer|stop_timer|restart_timer|transition)\((.*)\)$")
+    p = re.compile(r"^(start_timer|stop_timer|restart_timer|transition)\((.*)\)$")
 
     for nodeName in nodes:
         curNode = xmlFind(elem, nodeName)
@@ -108,6 +133,8 @@ def getStateActions(elem):
                 if curScript.text is not None:
                     actionInfo = isStateActionDefinition(curScript.text)
                     if actionInfo[0] is True:
+                        # first argument is the timer name or the event name
+                        validateIdentifier(actionInfo[2][0].strip())
                         curActions.append({"action": actionInfo[1], "args": actionInfo[2]})
         if len(curActions) > 0:
             actions[nodeName + "_actions"] = curActions
@@ -118,19 +145,23 @@ def getStateActions(elem):
 
 
 def getStateEnumValue(genVars, name):
+    # lobster-exclude: string-formatting helper for enum references in generated code
     return f"{genVars['ENUM_STATES']}::{name}"
 
 
 def getEventEnumValue(genVars, name):
+    # lobster-exclude: string-formatting helper for enum references in generated code
     return f"{genVars['ENUM_EVENTS']}::{name}"
 
 
 def dumpXmlElement(elem):
+    # lobster-exclude: diagnostic text helper, serializes an element for messages
     return ET.tostring(elem).decode()
 
 
 # NOTE: find, findall don't work correctly in versions prior to 3.8 (https://bugs.python.org/issue28238)
 def xmlFind(node, tag):
+    # lobster-exclude: generic XML child lookup helper (workaround for ElementTree namespace handling)
     res = None
     for child in node:
         if getTag(child.tag) == tag:
@@ -140,12 +171,29 @@ def xmlFind(node, tag):
 
 
 def xmlFindAll(node, tag):
+    # lobster-exclude: generic XML child lookup helper (workaround for ElementTree namespace handling)
     for child in node:
         if getTag(child.tag) == tag:
             yield child
 
 
 def parseScxmlStates(parentElement, rootDir, namePrefix):
+    # lobster-trace: HSMCPP.SWR_HSM_175
+    # lobster-trace: HSMCPP.SWR_HSM_172
+    # lobster-trace: HSMCPP.SWR_HSM_174
+    # lobster-trace: HSMCPP.SWR_HSM_087
+    # lobster-trace: HSMCPP.SWR_HSM_088
+    # lobster-trace: HSMCPP.SWR_HSM_116
+    # lobster-trace: HSMCPP.SWR_HSM_118
+    # lobster-trace: HSMCPP.SWR_HSM_179
+    # lobster-trace: HSMCPP.SWR_HSM_182
+    # lobster-trace: HSMCPP.SWR_HSM_183
+    # lobster-trace: HSMCPP.SWR_HSM_184
+    # lobster-trace: HSMCPP.SWR_HSM_185
+    # lobster-trace: HSMCPP.SWR_HSM_197
+    # lobster-trace: HSMCPP.SWR_HSM_198
+    # lobster-trace: HSMCPP.SWR_HSM_199
+    # lobster-trace: HSMCPP.SWR_HSM_211
     nodesWithChildren = ["state", "parallel", "include"]
     stateNodes = nodesWithChildren + ["final", "history"]
     states = []
@@ -170,6 +218,7 @@ def parseScxmlStates(parentElement, rootDir, namePrefix):
 
                         if "event" in initialTransition.attrib:
                             transitionInfo["event"] = initialTransition.attrib["event"]
+                            validateIdentifier(transitionInfo["event"])
                         if "cond" in initialTransition.attrib:
                             transitionInfo["condition"] = getCallbackName(initialTransition)
 
@@ -179,8 +228,17 @@ def parseScxmlStates(parentElement, rootDir, namePrefix):
 
             if len(initialStates) == 0:
                 print(f"ERROR: <initial> element doesn't have transition defined or that transition "
-                      f"doesnt have target (parent state [{parentElement.attrib['id']}])\n{dumpXmlElement(parentElement)}")
-                exit(3)
+                      f"doesnt have target (parent state [{parentElement.attrib.get('id', 'scxml')}])\n{dumpXmlElement(parentElement)}")
+                sys.exit(3)
+
+    # default initial state: first child state in document order (a final state cannot be initial; parallel states enter all children;
+    # composed parents get their initial state from the included file)
+    if (len(initialStates) == 0) and (getTag(parentElement.tag) != "parallel") \
+            and ('src' not in parentElement.attrib) and (xmlFind(parentElement, "include") is None):
+        for curChild in parentElement:
+            if (getTag(curChild.tag) in ["state", "parallel"]) and ("id" in curChild.attrib):
+                initialStates = [namePrefix + curChild.attrib["id"]]
+                break
 
     if 'src' in parentElement.attrib:
         includePath = os.path.join(rootDir, parentElement.attrib['src'])
@@ -191,7 +249,7 @@ def parseScxmlStates(parentElement, rootDir, namePrefix):
             states += subScxml
         else:
             print(f"ERROR: can't load included file: <{parentElement.attrib['src']}>")
-            exit(4)
+            sys.exit(4)
 
     for curNode in stateNodes:
         for curState in xmlFindAll(parentElement, curNode):
@@ -205,7 +263,7 @@ def parseScxmlStates(parentElement, rootDir, namePrefix):
                         # add prefix only if xi:include is wrapped inside a state with no other items inside
                         if ('id' in parentElement.attrib) and (xmlFind(parentElement, "state") is None) and (len(list(xmlFindAll(parentElement, "include"))) == 1):
                             newPrefix += parentElement.attrib['id'] + "__"
-                        else:
+                        elif 'id' in parentElement.attrib:
                             print(f"WARNING: parent state({parentElement.attrib['id']}) of xi:include has other child states. State names will not be prefixed")
                         subScxml = parseScxml(includePath, newPrefix)
 
@@ -213,24 +271,28 @@ def parseScxmlStates(parentElement, rootDir, namePrefix):
                             states += subScxml
                         else:
                             print(f"ERROR: failed to load included file: [{includePath}]")
-                            exit(4)
+                            sys.exit(4)
                     else:
                         print(f"ERROR: include statement doesn't have href attribute defined\n{dumpXmlElement(curState)}")
-                        exit(5)
+                        sys.exit(5)
                 else:
                     newState = {"id": namePrefix + curState.attrib["id"],
                                 "type": STATETYPE_REGULAR,
                                 "transitions": []}
                     validateIdentifier(newState["id"])
 
+                    if getTag(curState.tag) == "parallel":
+                        newState["parallel"] = True
+
                     if getTag(curState.tag) == "final":
                         newState["type"] = STATETYPE_FINAL
                         if "event" in curState.attrib:
                             newState["final_event"] = curState.attrib["event"]
+                            validateIdentifier(newState["final_event"])
 
                     if getTag(curState.tag) == "history":
                         newState["type"] = STATETYPE_HISTORY
-                        newState["history_type"] = curState.attrib["type"]
+                        newState["history_type"] = curState.attrib.get("type", "shallow")
 
                     if (getTag(parentElement.tag) == "parallel") or (newState['id'] in initialStates):
                         newState["type"] = STATETYPE_INITIAL
@@ -276,6 +338,13 @@ def parseScxmlStates(parentElement, rootDir, namePrefix):
                                 newTransition["type"] = "external"
 
                             newState["transitions"].append(newTransition)
+                        elif (getTag(curState.tag) == "history") and ("target" in curTransition.attrib):
+                            # default transition of a history state: only target and callback are used
+                            newTransition = {"target": namePrefix + curTransition.attrib["target"]}
+                            transitionCallback = getCallbackName(xmlFind(curTransition, "script"))
+                            if transitionCallback is not None:
+                                newTransition["callback"] = transitionCallback
+                            newState["transitions"].append(newTransition)
                         else:
                             print(f"WARNING: transition without event was skipped because it's not supported by hsmcpp\n{dumpXmlElement(curTransition)}")
 
@@ -284,6 +353,16 @@ def parseScxmlStates(parentElement, rootDir, namePrefix):
                             newState["states"] = parseScxmlStates(curState, rootDir, namePrefix)
                             break
                     states.append(newState)
+
+    # initial states (attribute or <initial> transitions) must be direct children (composed states are
+    # prefixed, so skip parents which get children from another file)
+    if ('src' not in parentElement.attrib) and (xmlFind(parentElement, "include") is None):
+        childIds = [curChild["id"] for curChild in states]
+        for curTarget in initialStates:
+            if curTarget not in childIds:
+                print(f"ERROR: initial state <{curTarget}> is not a child state of <{parentElement.attrib.get('id', 'scxml')}>"
+                      f"\n{dumpXmlElement(parentElement)}")
+                sys.exit(3)
     return states
 
 
@@ -323,21 +402,43 @@ def parseScxmlStates(parentElement, rootDir, namePrefix):
 #                "states": [...]
 #            }
 #       ]
-def parseScxml(path, namePrefix = ""):
-    hsm = None
+# files currently being parsed (used to detect files which include themselves)
+_parsingStack = []
 
-    if os.path.exists(path):
+
+def parseScxml(path, namePrefix = ""):
+    # lobster-trace: HSMCPP.SWR_HSM_177
+    # lobster-trace: HSMCPP.SWR_HSM_087
+    # lobster-trace: HSMCPP.SWR_HSM_167
+    # lobster-trace: HSMCPP.SWR_HSM_174
+    hsm = None
+    realPath = os.path.realpath(path)
+
+    if realPath in _parsingStack:
+        print(f"ERROR: file includes itself (include cycle): [{path}]")
+    elif os.path.exists(path):
         pathDir = os.path.dirname(path)
-        tree = ET.parse(path)
-        rootScxml = tree.getroot()
+        rootScxml = None
+        try:
+            rootScxml = ET.parse(path).getroot()
+        except ET.ParseError as err:
+            print(f"ERROR: malformed XML in [{path}]: {err}")
+        except (OSError, UnicodeDecodeError) as err:
+            print(f"ERROR: can't read file [{path}]: {err}")
 
         # TODO: check if other namespaces are possible
-        if ("{http://www.w3.org/2005/07/scxml}scxml" == rootScxml.tag) or ("scxml" == getTag(rootScxml.tag)):
+        if rootScxml is None:
+            pass
+        elif ("{http://www.w3.org/2005/07/scxml}scxml" == rootScxml.tag) or ("scxml" == getTag(rootScxml.tag)):
             if "initial" in rootScxml.attrib:
                 initialState = namePrefix + rootScxml.attrib["initial"]
             else:
                 initialState = ""
-            states = parseScxmlStates(rootScxml, pathDir, namePrefix)
+            _parsingStack.append(realPath)
+            try:
+                states = parseScxmlStates(rootScxml, pathDir, namePrefix)
+            finally:
+                _parsingStack.pop()
             isCorrectInitialState = False
 
             for curState in states:
@@ -358,9 +459,73 @@ def parseScxml(path, namePrefix = ""):
     return hsm
 
 
+def iterStates(states):
+    for curState in states:
+        yield curState
+        if "states" in curState:
+            yield from iterStates(curState["states"])
+
+
+def validateModel(hsm, scxmlPath):
+    # lobster-trace: HSMCPP.SWR_HSM_91
+    # lobster-trace: HSMCPP.SWR_HSM_172
+    # lobster-trace: HSMCPP.SWR_HSM_173
+    errors = []
+    knownIds = set()
+
+    for curState in iterStates(hsm):
+        if curState["id"] in knownIds:
+            errors.append(f"ERROR: state <{curState['id']}> is defined more than once [{scxmlPath}]")
+        knownIds.add(curState["id"])
+
+    for curState in iterStates(hsm):
+        for curTransition in curState["transitions"]:
+            if curTransition["target"] not in knownIds:
+                errors.append(f"ERROR: target state <{curTransition['target']}> of a transition of state "
+                              f"<{curState['id']}> is not defined [{scxmlPath}]")
+
+    for curError in errors:
+        print(curError)
+    if len(errors) > 0:
+        sys.exit(3)
+
+
+def listIncludedFiles(path):
+    # lobster-trace: HSMCPP.SWR_HSM_207
+    # returns the files an SCXML file includes directly or indirectly (state src attribute, xi:include href),
+    # without the file itself. Used by build systems as dependency list, so files which cannot be read or do not
+    # exist are skipped here (they are reported when the code is generated).
+    included = []
+    pending = [os.path.normpath(path)]
+    visited = set([os.path.realpath(path)])
+
+    while len(pending) > 0:
+        current = pending.pop(0)
+        try:
+            root = ET.parse(current).getroot()
+        except (ET.ParseError, OSError, UnicodeDecodeError):
+            continue
+
+        for elem in root.iter():
+            ref = None
+            if (getTag(elem.tag) in ["state", "parallel"]) and ("src" in elem.attrib):
+                ref = elem.attrib["src"]
+            elif (getTag(elem.tag) == "include") and ("href" in elem.attrib):
+                ref = elem.attrib["href"]
+
+            if ref is not None:
+                refPath = os.path.normpath(os.path.join(os.path.dirname(current), ref))
+                if os.path.isfile(refPath) and (os.path.realpath(refPath) not in visited):
+                    visited.add(os.path.realpath(refPath))
+                    included.append(refPath)
+                    pending.append(refPath)
+    return included
+
+
 # ==========================================================================================================
 # C++ code generation
 def countOffset(line):
+    # lobster-exclude: generic text indentation helper
     offset = 0
     for c in line:
         if c != ' ':
@@ -370,10 +535,12 @@ def countOffset(line):
 
 
 def generateOffset(offset):
+    # lobster-exclude: generic text indentation helper
     return ' ' * offset
 
 
 def list2str(listData):
+    # lobster-exclude: generic list concatenation helper
     result = ""
     for item in listData:
         result += item
@@ -381,6 +548,7 @@ def list2str(listData):
 
 
 def applySingleVariableToLine(line, variableName, variableValue):
+    # lobster-trace: HSMCPP.SWR_HSM_194
     newLine = line
     for curType in ["@", "%"]:
         curVariableID = curType + variableName + curType
@@ -403,6 +571,7 @@ def applySingleVariableToLine(line, variableName, variableValue):
 
 
 def applyGenVariablesToLine(genVars, line):
+    # lobster-trace: HSMCPP.SWR_HSM_194
     newLine = line
 
     for curVariable in genVars:
@@ -411,72 +580,156 @@ def applyGenVariablesToLine(genVars, line):
     return newLine
 
 
+def renderTemplate(genVars, templatePath):
+    # lobster-trace: HSMCPP.SWR_HSM_178
+    # lobster-trace: HSMCPP.SWR_HSM_193
+    # lobster-trace: HSMCPP.SWR_HSM_195
+    # the whole template is expanded in memory so that errors are found before any file is written
+    result = ""
+    currentBlock = None
+    currentBlockVariable = None
+
+    try:
+        with open(templatePath, "r") as fileTemplate:
+            templateLines = fileTemplate.readlines()
+    except OSError as err:
+        print(f"ERROR: can't read template [{templatePath}]: {err}")
+        sys.exit(6)
+
+    for templateLine in templateLines:
+        # ~~~BLOCK:variable~~~
+        # ... repeat this code for each variable value ...
+        # ~~~BLOCK_END~~~
+        if templateLine.startswith("~~~BLOCK:"):
+            if currentBlockVariable:
+                print(f"ERROR: BLOCK <{currentBlockVariable}> is not closed with BLOCK_END [{templatePath}]")
+                sys.exit(6)
+            currentBlockVariable = templateLine[len("~~~BLOCK:"):][:-4]
+            if currentBlockVariable in genVars:
+                currentBlock = []
+            else:
+                print(f"ERROR: BLOCK variable <{currentBlockVariable}> is not supported [{templatePath}]")
+                sys.exit(6)
+        elif templateLine.startswith("~~~BLOCK_END~~~"):
+            if currentBlockVariable:
+                blockItemIndex = 0
+                for curVariableValue in genVars[currentBlockVariable]:
+                    for blockLine in currentBlock:
+                        blockLine = applySingleVariableToLine(blockLine, currentBlockVariable, curVariableValue)
+                        blockLine = applySingleVariableToLine(blockLine, "BLOCK_ITEM_INDEX", str(blockItemIndex))
+                        result += applyGenVariablesToLine(genVars, blockLine)
+                    blockItemIndex += 1
+
+                currentBlock = None
+                currentBlockVariable = None
+            else:
+                print(f"ERROR: BLOCK_END was found, but there is no BLOCK BEGIN [{templatePath}]")
+                sys.exit(6)
+        elif currentBlockVariable:
+            currentBlock.append(templateLine)
+        else:
+            result += applyGenVariablesToLine(genVars, templateLine)
+
+    if currentBlockVariable:
+        print(f"ERROR: BLOCK <{currentBlockVariable}> is not closed with BLOCK_END [{templatePath}]")
+        sys.exit(6)
+    return result
+
+
+def writeFilesAtomically(files):
+    # lobster-trace: HSMCPP.SWR_HSM_168
+    # files: list of (path, text). Every text is written to a temporary file next to its destination first and
+    # the destinations are replaced only when all of them were written, so a failure leaves existing files
+    # unchanged and creates no empty or partial output.
+    temporary = []
+    try:
+        for destPath, text in files:
+            fd, tmpPath = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(destPath)),
+                                           prefix=os.path.basename(destPath) + ".", suffix=".tmp")
+            temporary.append((tmpPath, destPath))
+            with os.fdopen(fd, "w") as tmpFile:
+                tmpFile.write(text)
+            # mkstemp creates the file private (0600); give it the mode a plain open() would use
+            currentUmask = os.umask(0)
+            os.umask(currentUmask)
+            os.chmod(tmpPath, 0o666 & ~currentUmask)
+        for tmpPath, destPath in temporary:
+            os.replace(tmpPath, destPath)
+        temporary = []
+    except OSError as err:
+        print(f"ERROR: can't write output file: {err}")
+        sys.exit(7)
+    finally:
+        for tmpPath, _ in temporary:
+            if os.path.exists(tmpPath):
+                os.remove(tmpPath)
+
+
 def generateFile(genVars, templatePath, destPath):
-    with open(templatePath, "r") as fileTemplate:
-        with open(destPath, "w") as fileDestination:
-            currentBlock = None
-            currentBlockVariable = None
-
-            for templateLine in fileTemplate:
-                # ~~~BLOCK:variable~~~
-                # ... repeat this code for each variable value ...
-                # ~~~BLOCK:END~~~
-                if templateLine.startswith("~~~BLOCK:"):
-                    currentBlockVariable = templateLine[len("~~~BLOCK:"):][:-4]
-                    if currentBlockVariable in genVars:
-                        currentBlock = []
-                    else:
-                        print(f"ERROR: BLOCK variable <{currentBlockVariable}> is not supported")
-                        exit(6)
-                elif templateLine.startswith("~~~BLOCK_END~~~"):
-                    if currentBlockVariable:
-                        templateLine = ""
-                        blockItemIndex = 0
-                        for curVariableValue in genVars[currentBlockVariable]:
-                            for blockLine in currentBlock:
-                                blockLine = applySingleVariableToLine(blockLine, currentBlockVariable, curVariableValue)
-                                blockLine = applySingleVariableToLine(blockLine, "BLOCK_ITEM_INDEX", str(blockItemIndex))
-                                templateLine += applyGenVariablesToLine(genVars, blockLine)
-                                blockItemIndex += 1
-
-                        currentBlock = None
-                        currentBlockVariable = None
-                        fileDestination.writelines(templateLine)
-                    else:
-                        print("ERROR: BLOCK_END was found, but there is no BLOCK BEGIN")
-                        exit(6)
-                elif currentBlockVariable:
-                    currentBlock.append(templateLine)
-                else:
-                    templateLine = applyGenVariablesToLine(genVars, templateLine)
-                    fileDestination.writelines(templateLine)
+    # lobster-trace: HSMCPP.SWR_HSM_193
+    writeFilesAtomically([(destPath, renderTemplate(genVars, templatePath))])
 
 
-def prepareHsmcppTransitionCallbackDeclaration(funcName):
-    return f"virtual void {funcName}(const hsmcpp::VariantVector_t& args) = 0;"
+# callback roles: the parameter list of a role decides which method a callback name shares with other roles
+CB_ARGS_ROLES = ["changed", "enter", "transition", "guard"]  # (const VariantVector_t&); order = declaration section priority
+CB_DECL_SECTIONS = {"changed": "HSM_STATE_ACTIONS", "enter": "HSM_STATE_ENTERING_ACTIONS",
+                    "transition": "HSM_TRANSITION_ACTIONS", "guard": "HSM_TRANSITION_CONDITIONS"}
+CB_BOOL_ROLES = ("enter", "guard")
+
+# callback name -> set of roles it is used in (filled by collectCallbackRoles for the model being generated)
+callbackRoles = {}
 
 
-def prepareHsmcppConditionCallbackDeclaration(funcName):
-    return f"virtual bool {funcName}(const hsmcpp::VariantVector_t& args) = 0;"
+def collectCallbackRoles(hsm):
+    # lobster-trace: HSMCPP.SWR_HSM_176
+    roles = {}
+    for curState in iterStates(hsm):
+        for key, role in [("onstate", "changed"), ("onentry", "enter"), ("onexit", "exit")]:
+            if key in curState:
+                roles.setdefault(curState[key], set()).add(role)
+        for curTransition in curState["transitions"]:
+            if "callback" in curTransition:
+                roles.setdefault(curTransition["callback"], set()).add("transition")
+            if "condition" in curTransition:
+                roles.setdefault(curTransition["condition"][0], set()).add("guard")
+        for curEntry in curState.get("initial_state_transitions", []):
+            if "condition" in curEntry:
+                roles.setdefault(curEntry["condition"][0], set()).add("guard")
+    return roles
 
 
-def prepareHsmcppStateCallbackDeclaration(funcName):
-    return f"virtual void {funcName}(const hsmcpp::VariantVector_t& args) = 0;"
+def callbackReturnsBool(name):
+    return len(callbackRoles[name] & set(CB_BOOL_ROLES)) > 0
 
 
-def prepareHsmcppStateEnterCallbackDeclaration(funcName):
-    return f"virtual bool {funcName}(const hsmcpp::VariantVector_t& args) = 0;"
+def callbackIsOverloaded(name):
+    return ("exit" in callbackRoles[name]) and (len(callbackRoles[name] & set(CB_ARGS_ROLES)) > 0)
 
 
-def prepareHsmcppStateExitCallbackDeclaration(funcName):
-    return f"virtual bool {funcName}() = 0;"
+def callbackNeedsWrapper(role, name):
+    # a method returning bool cannot be bound through a pointer to a method returning void
+    return (role in ("changed", "transition")) and callbackReturnsBool(name)
+
+
+def prepareCallbackDeclarations(genVars):
+    # lobster-trace: HSMCPP.SWR_HSM_190
+    # lobster-trace: HSMCPP.SWR_HSM_176
+    for curName, roles in callbackRoles.items():
+        argRoles = [r for r in CB_ARGS_ROLES if r in roles]
+        if len(argRoles) > 0:
+            retType = "bool" if callbackReturnsBool(curName) else "void"
+            genVars[CB_DECL_SECTIONS[argRoles[0]]].add(f"virtual {retType} {curName}(const hsmcpp::VariantVector_t& args) = 0;")
+        if "exit" in roles:
+            genVars["HSM_STATE_EXITING_ACTIONS"].add(f"virtual bool {curName}() = 0;")
 
 
 def prepareRegisterTimerFunc(eventsEnum, timersEnum, timerName):
+    # lobster-trace: HSMCPP.SWR_HSM_188
     return f"registerTimer(static_cast<hsmcpp::TimerID_t>({timersEnum}::{timerName}), {eventsEnum}::{TIMER_EVENT_PREFIX}{timerName});"
 
 
 def prepareRegisterActionFunction(state, eventsEnum, timersEnum, trigger, actionInfo):
+    # lobster-trace: HSMCPP.SWR_HSM_186
     func = ""
     if len(actionInfo['args']) > 0:
         actionTrigger = ""
@@ -495,32 +748,63 @@ def prepareRegisterActionFunction(state, eventsEnum, timersEnum, trigger, action
             timerName = f"{timersEnum}::{actionInfo['args'][0]}"
             func = f"(void)registerStateAction({state}, {actionTrigger}, {action}, static_cast<hsmcpp::TimerID_t>({timerName}){args});"
         else:
-            eventName = f"{eventsEnum}::{actionInfo['args'][0]}"
+            eventName = f"{eventsEnum}::{actionInfo['args'][0].strip()}"
             func = f"(void)registerStateAction({state}, {actionTrigger}, {action}, {eventName}{args});"
     return func
 
 
-def prepareTransitionCallbackPtr(name):
-    return f"static_cast<{genVars['CLASS_NAME']}TransitionCallbackPtr_t>(&{genVars['CLASS_NAME']}::{name})"
+_CB_PTR_TYPES = {"transition": "TransitionCallbackPtr_t", "guard": "TransitionConditionCallbackPtr_t",
+                 "changed": "StateChangedCallbackPtr_t", "enter": "StateEnterCallbackPtr_t", "exit": "StateExitCallbackPtr_t"}
 
 
-def prepareTransitionConditionCallbackPtr(name):
-    return f"static_cast<{genVars['CLASS_NAME']}TransitionConditionCallbackPtr_t>(&{genVars['CLASS_NAME']}::{name})"
+def prepareCallbackPtr(role, name):
+    # lobster-trace: HSMCPP.SWR_HSM_183
+    # lobster-trace: HSMCPP.SWR_HSM_185
+    # a plain transition callback is passed as &Class::name unless the name is overloaded
+    if (role == "transition") and not callbackIsOverloaded(name):
+        return f"&{genVars['CLASS_NAME']}::{name}"
+    return f"static_cast<{genVars['CLASS_NAME']}{_CB_PTR_TYPES[role]}>(&{genVars['CLASS_NAME']}::{name})"
 
 
-def prepareStateChangedCallbackPtr(name):
-    return f"static_cast<{genVars['CLASS_NAME']}StateChangedCallbackPtr_t>(&{genVars['CLASS_NAME']}::{name})"
+def prepareCallbackWrapper(role, name):
+    # lobster-trace: HSMCPP.SWR_HSM_183
+    # lobster-trace: HSMCPP.SWR_HSM_185
+    # lambda with the exact std::function signature of the role; overload resolution happens in the call
+    if role == "exit":
+        return f"[this]() {{ return {name}(); }}"
+    ret = "return " if role in CB_BOOL_ROLES else ""
+    return f"[this](const hsmcpp::VariantVector_t& args) {{ {ret}{name}(args); }}"
 
 
-def prepareStateEnterCallbackPtr(name):
-    return f"static_cast<{genVars['CLASS_NAME']}StateEnterCallbackPtr_t>(&{genVars['CLASS_NAME']}::{name})"
-
-
-def prepareStateExitCallbackPtr(name):
-    return f"static_cast<{genVars['CLASS_NAME']}StateExitCallbackPtr_t>(&{genVars['CLASS_NAME']}::{name})"
+def prepareCallbackArgs(usages):
+    # usages: list of (role, name) in registration order, None for an absent callback.
+    # Returns (handlerForm, [expr...]): pointers with "this" in front, or std::function wrappers when any of
+    # the callbacks needs a wrapper
+    wrapped = any((u is not None) and callbackNeedsWrapper(u[0], u[1]) for u in usages)
+    exprs = []
+    for curUsage in usages:
+        if curUsage is None:
+            exprs.append("nullptr")
+        elif wrapped:
+            exprs.append(prepareCallbackWrapper(*curUsage))
+        else:
+            exprs.append(prepareCallbackPtr(*curUsage))
+    return (not wrapped), exprs
 
 
 def generateCppCode(hsm, pathHpp, pathCpp, class_name, class_suffix, template_hpp, template_cpp):
+    # lobster-trace: HSMCPP.SWR_HSM_170
+    # lobster-trace: HSMCPP.SWR_HSM_180
+    # lobster-trace: HSMCPP.SWR_HSM_181
+    # lobster-trace: HSMCPP.SWR_HSM_182
+    # lobster-trace: HSMCPP.SWR_HSM_183
+    # lobster-trace: HSMCPP.SWR_HSM_184
+    # lobster-trace: HSMCPP.SWR_HSM_185
+    # lobster-trace: HSMCPP.SWR_HSM_186
+    # lobster-trace: HSMCPP.SWR_HSM_187
+    # lobster-trace: HSMCPP.SWR_HSM_188
+    # lobster-trace: HSMCPP.SWR_HSM_190
+    # lobster-trace: HSMCPP.SWR_HSM_196
     global genVars
     pendingStates = hsm
 
@@ -551,7 +835,8 @@ def generateCppCode(hsm, pathHpp, pathCpp, class_name, class_suffix, template_hp
             genVars['INITIAL_STATE'] = curState['id']
             break
 
-    definedCallbacks = []
+    callbackRoles.clear()
+    callbackRoles.update(collectCallbackRoles(hsm))
 
     while len(pendingStates) > 0:
         substates = []
@@ -575,12 +860,10 @@ def generateCppCode(hsm, pathHpp, pathCpp, class_name, class_suffix, template_hp
 
                             if ('transitions' in curSubstate) and (len(curSubstate['transitions']) > 0):
                                 defaultTransition = curSubstate['transitions'][0]
-                                defaultTarget = f", {getStateEnumValue(genVars, defaultTransition['target'])})"
+                                defaultTarget = f", {getStateEnumValue(genVars, defaultTransition['target'])}"
                                 if 'callback' in defaultTransition:
-                                    if defaultTransition['callback'] not in definedCallbacks:
-                                        genVars["HSM_TRANSITION_ACTIONS"].add(prepareHsmcppTransitionCallbackDeclaration(defaultTransition['callback']))
-                                        definedCallbacks.append(defaultTransition['callback'])
-                                    historyCallback += f", &{genVars['CLASS_NAME']}::{defaultTransition['callback']}"
+                                    handlerForm, exprs = prepareCallbackArgs([("transition", defaultTransition['callback'])])
+                                    historyCallback += f", this, {exprs[0]}" if handlerForm else f", {exprs[0]}"
 
                             genVars["REGISTER_SUBSTATES"].append(f"registerHistory({getStateEnumValue(genVars, curState['id'])}, " +
                                                                  f"{getStateEnumValue(genVars, curSubstate['id'])}, " +
@@ -607,8 +890,7 @@ def generateCppCode(hsm, pathHpp, pathCpp, class_name, class_suffix, template_hp
                                                 currentCondition = f", hsmcpp::INVALID_HSM_EVENT_ID"
 
                                             if transitionHasCallback is True:
-                                                genVars["HSM_TRANSITION_CONDITIONS"].add(prepareHsmcppConditionCallbackDeclaration(curTransition['condition'][0]))
-                                                currentCondition += f", this, {prepareTransitionConditionCallbackPtr(curTransition['condition'][0])}"
+                                                currentCondition += f", this, {prepareCallbackPtr('guard', curTransition['condition'][0])}"
                                                 currentCondition += f", {curTransition['condition'][1]}"
                                             initialStateConditions.append(currentCondition)
                                 else:
@@ -625,36 +907,23 @@ def generateCppCode(hsm, pathHpp, pathCpp, class_name, class_suffix, template_hp
                                 genVars["REGISTER_SUBSTATES"].append(f"(void){registerSubstateFunc}({getStateEnumValue(genVars, curState['id'])}, " +
                                                                      f"{getStateEnumValue(genVars, curSubstate['id'])});")
 
-            genVars["ENUM_STATES_ITEM"].append({curState['id']})
+            genVars["ENUM_STATES_ITEM"].append([curState['id']])
             registerCallbacks = ""
+            handlerForm = True
 
-            if 'onstate' in curState:
-                if curState['onstate'] not in definedCallbacks:
-                    genVars["HSM_STATE_ACTIONS"].add(prepareHsmcppStateCallbackDeclaration(curState['onstate']))
-                    definedCallbacks.append(curState['onstate'])
-                registerCallbacks += f", {prepareStateChangedCallbackPtr(curState['onstate'])}"
-            else:
-                registerCallbacks += ", nullptr"
-
-            if 'onentry' in curState:
-                if curState['onentry'] not in definedCallbacks:
-                    genVars["HSM_STATE_ENTERING_ACTIONS"].add(prepareHsmcppStateEnterCallbackDeclaration(curState['onentry']))
-                    definedCallbacks.append(curState['onentry'])
-                registerCallbacks += f", {prepareStateEnterCallbackPtr(curState['onentry'])}"
-            else:
-                registerCallbacks += ", nullptr"
-
-            if 'onexit' in curState:
-                genVars["HSM_STATE_EXITING_ACTIONS"].add(prepareHsmcppStateExitCallbackDeclaration(curState['onexit']))
-                registerCallbacks += f", {prepareStateExitCallbackPtr(curState['onexit'])}"
-            else:
-                registerCallbacks += ", nullptr"
+            stateUsages = [(role, curState[key]) if key in curState else None
+                           for key, role in [('onstate', 'changed'), ('onentry', 'enter'), ('onexit', 'exit')]]
+            if any(u is not None for u in stateUsages):
+                handlerForm, exprs = prepareCallbackArgs(stateUsages)
+                registerCallbacks = (", this, " if handlerForm else ", ") + ", ".join(exprs)
 
             if 'actions' in curState:
                 for actionTrigger in curState['actions']:
                     for curAction in curState['actions'][actionTrigger]:
                         if '_timer' in curAction['action']:
                             genVars["ENUM_TIMERS_ITEM"].add(curAction['args'][0])
+                        elif curAction['action'] == 'transition':
+                            genVars["ENUM_EVENTS_ITEM"].add(curAction['args'][0].strip())
                         stateId = f"{getStateEnumValue(genVars, curState['id'])}"
                         genVars["REGISTER_ACTIONS"].append(prepareRegisterActionFunction(stateId,
                                                                                          genVars['ENUM_EVENTS'],
@@ -662,41 +931,32 @@ def generateCppCode(hsm, pathHpp, pathCpp, class_name, class_suffix, template_hp
                                                                                          actionTrigger,
                                                                                          curAction))
 
-            if "&" in registerCallbacks:
-                registerCallbacks = ", this" + registerCallbacks
-            else:
-                registerCallbacks = ""
-
             if (curState["type"] != STATETYPE_HISTORY):
+                registerStateTemplate = f"<{genVars['CLASS_NAME']}>" if handlerForm else ""
                 if curState["type"] == STATETYPE_FINAL:
                     if "final_event" in curState:
+                        genVars["ENUM_EVENTS_ITEM"].add(curState['final_event'])
                         finalEventID = f"{getEventEnumValue(genVars, curState['final_event'])}"
                     else:
                         finalEventID = "hsmcpp::INVALID_HSM_EVENT_ID"
-                    genVars["REGISTER_STATES"].append(f"registerFinalState<{genVars['CLASS_NAME']}>({getStateEnumValue(genVars, curState['id'])}, {finalEventID}{registerCallbacks});")
+                    genVars["REGISTER_STATES"].append(f"registerFinalState{registerStateTemplate}({getStateEnumValue(genVars, curState['id'])}, {finalEventID}{registerCallbacks});")
                 else:
-                    genVars["REGISTER_STATES"].append(f"registerState<{genVars['CLASS_NAME']}>({getStateEnumValue(genVars, curState['id'])}{registerCallbacks});")
+                    genVars["REGISTER_STATES"].append(f"registerState{registerStateTemplate}({getStateEnumValue(genVars, curState['id'])}{registerCallbacks});")
 
                 for curTransition in curState["transitions"]:
                     registerCallbacks = ""
                     genVars["ENUM_EVENTS_ITEM"].add(curTransition['event'])
 
-                    if 'callback' in curTransition:
-                        if curTransition['callback'] not in definedCallbacks:
-                            genVars["HSM_TRANSITION_ACTIONS"].add(prepareHsmcppTransitionCallbackDeclaration(curTransition['callback']))
-                            definedCallbacks.append(curTransition['callback'])
-                        registerCallbacks += f", &{genVars['CLASS_NAME']}::{curTransition['callback']}"
-                    else:
-                        registerCallbacks += ", nullptr"
-
+                    transitionUsages = [("transition", curTransition['callback']) if 'callback' in curTransition else None]
                     if 'condition' in curTransition:
-                        genVars["HSM_TRANSITION_CONDITIONS"].add(prepareHsmcppConditionCallbackDeclaration(curTransition['condition'][0]))
-                        registerCallbacks += f", {prepareTransitionConditionCallbackPtr(curTransition['condition'][0])}, {curTransition['condition'][1]}"
+                        transitionUsages.append(("guard", curTransition['condition'][0]))
+                    handlerForm = True
 
-                    if "&" in registerCallbacks:
-                        registerCallbacks = ", this" + registerCallbacks
-                    else:
-                        registerCallbacks = ""
+                    if any(u is not None for u in transitionUsages):
+                        handlerForm, exprs = prepareCallbackArgs(transitionUsages)
+                        registerCallbacks = (", this, " if handlerForm else ", ") + ", ".join(exprs)
+                        if 'condition' in curTransition:
+                            registerCallbacks += f", {curTransition['condition'][1]}"
 
                     # check if it's a self-transition
                     if curState["id"] == curTransition["target"]:
@@ -708,7 +968,7 @@ def generateCppCode(hsm, pathHpp, pathCpp, class_name, class_suffix, template_hp
                         transitionStates = f"{getStateEnumValue(genVars, curState['id'])}, {getStateEnumValue(genVars, curTransition['target'])}"
                         transitionType = ""
 
-                    if len(registerCallbacks) > 0:
+                    if (len(registerCallbacks) > 0) and handlerForm:
                         registerTemplate = f"<{genVars['CLASS_NAME']}>"
                     else:
                         registerTemplate = ""
@@ -720,29 +980,41 @@ def generateCppCode(hsm, pathHpp, pathCpp, class_name, class_suffix, template_hp
         pendingStates = substates
 
     # at this point we can be sure that all timers were identified
-    genVars["ENUM_TIMERS_ITEM"] = set(sorted(genVars["ENUM_TIMERS_ITEM"]))
+    # NOTE: collections are converted to sorted lists (never iterate a set) so the output does not depend on
+    # the interpreter hash randomization
+    genVars["ENUM_TIMERS_ITEM"] = sorted(genVars["ENUM_TIMERS_ITEM"])
 
     # register timers which don't have corresponding actions, but have defined events (such timers are usually started from code)
-    for curEventName in genVars["ENUM_EVENTS_ITEM"]:
+    for curEventName in sorted(genVars["ENUM_EVENTS_ITEM"]):
         if curEventName.startswith(TIMER_EVENT_PREFIX):
             newTimerName = curEventName[len(TIMER_EVENT_PREFIX):]
-            genVars["ENUM_TIMERS_ITEM"].add(newTimerName)
+            if newTimerName not in genVars["ENUM_TIMERS_ITEM"]:
+                genVars["ENUM_TIMERS_ITEM"].append(newTimerName)
+    genVars["ENUM_TIMERS_ITEM"].sort()
 
     for curTimerName in genVars["ENUM_TIMERS_ITEM"]:
         # generate 1 event per timer (most of them are probably already available since they were used somewhere in the HSM)
         genVars["ENUM_EVENTS_ITEM"].add(f"{TIMER_EVENT_PREFIX}{curTimerName}")
         genVars["REGISTER_TIMERS"].append(prepareRegisterTimerFunc(genVars["ENUM_EVENTS"], genVars["ENUM_TIMERS"], curTimerName))
 
-    genVars["ENUM_STATES_ITEM"] = sorted(genVars["ENUM_STATES_ITEM"])
-    genVars["ENUM_EVENTS_ITEM"] = set(sorted(genVars["ENUM_EVENTS_ITEM"]))
+    genVars["ENUM_EVENTS_ITEM"] = sorted(genVars["ENUM_EVENTS_ITEM"])
 
-    generateFile(genVars, template_hpp, pathHpp)
-    generateFile(genVars, template_cpp, pathCpp)
+    prepareCallbackDeclarations(genVars)
+
+    for curName in ["HSM_STATE_ACTIONS", "HSM_STATE_ENTERING_ACTIONS", "HSM_STATE_EXITING_ACTIONS",
+                    "HSM_TRANSITION_ACTIONS", "HSM_TRANSITION_CONDITIONS"]:
+        genVars[curName] = sorted(genVars[curName])
+
+    # both files are rendered before any of them is written
+    textHpp = renderTemplate(genVars, template_hpp)
+    textCpp = renderTemplate(genVars, template_cpp)
+    writeFilesAtomically([(pathHpp, textHpp), (pathCpp, textCpp)])
 
 
 # ==========================================================================================================
 # Plantuml generation
 def getHistoryStateName(state):
+    # lobster-trace: HSMCPP.SWR_HSM_092
     stateName = ""
     if state["type"] == STATETYPE_HISTORY:
         if ('history_type' in state) and (state['history_type'] == 'deep'):
@@ -753,6 +1025,7 @@ def getHistoryStateName(state):
 
 
 def findState(topLevelState, stateId):
+    # lobster-trace: HSMCPP.SWR_HSM_092
     resultState = None
 
     for curState in topLevelState:
@@ -768,6 +1041,7 @@ def findState(topLevelState, stateId):
 
 
 def findTranstitions(topLevelState, targetStateId):
+    # lobster-trace: HSMCPP.SWR_HSM_092
     transitions = {}
 
     for curState in topLevelState:
@@ -783,6 +1057,7 @@ def findTranstitions(topLevelState, targetStateId):
 
 
 def isHistoryState(topLevelState, stateId):
+    # lobster-trace: HSMCPP.SWR_HSM_092
     state = findState(topLevelState, stateId)
     if state is not None:
         is_history = (state["type"] == STATETYPE_HISTORY)
@@ -793,6 +1068,7 @@ def isHistoryState(topLevelState, stateId):
 
 
 def generateStatesList(states, level):
+    # lobster-trace: HSMCPP.SWR_HSM_092
     statesList = ""
     offset = generateOffset(level * 4)
 
@@ -804,6 +1080,7 @@ def generateStatesList(states, level):
 
 
 def prepareTransitionHighlight(highlight, highlightColorActive, stateData, curTransition):
+    # lobster-exclude: diagram highlighting is a debugger-only feature (hsmdebugger), not a scxml2gen requirement
     highlightTransition = ""
     highlightTransitionEvent = ""
     transitionArgs = ""
@@ -821,12 +1098,20 @@ def prepareTransitionHighlight(highlight, highlightColorActive, stateData, curTr
 
 
 def preparePlantumlTransition(offset, fromState, toState, curTransition, highlightTransition, highlightTransitionEvent):
-    plantumlTransition = f"{offset}{fromState} -{highlightTransition}-> {toState}: {highlightTransitionEvent}{curTransition['event']}{highlightTransitionEvent}"
-
+    # lobster-trace: HSMCPP.SWR_HSM_092
+    # lobster-trace: HSMCPP.SWR_HSM_200
+    # label parts: event (absent for history default transitions), guard condition, callback
+    labelParts = []
+    if "event" in curTransition:
+        labelParts.append(f"{highlightTransitionEvent}{curTransition['event']}{highlightTransitionEvent}")
     if "condition" in curTransition:
-        plantumlTransition += f"\\n{highlightTransitionEvent}[{curTransition['condition'][0]} is {curTransition['condition'][1]}]{highlightTransitionEvent}"
+        labelParts.append(f"{highlightTransitionEvent}[{curTransition['condition'][0]} is {curTransition['condition'][1]}]{highlightTransitionEvent}")
     if "callback" in curTransition:
-        plantumlTransition += f"\\n{highlightTransitionEvent}<{curTransition['callback']}>{highlightTransitionEvent}"
+        labelParts.append(f"{highlightTransitionEvent}<{curTransition['callback']}>{highlightTransitionEvent}")
+
+    plantumlTransition = f"{offset}{fromState} -{highlightTransition}-> {toState}"
+    if len(labelParts) > 0:
+        plantumlTransition += ": " + "\\n".join(labelParts)
     plantumlTransition += "\n"
     return plantumlTransition
 
@@ -839,6 +1124,9 @@ def preparePlantumlTransition(offset, fromState, toState, curTransition, highlig
 #                               "state_4": {"from": "state_4", "event": "event_self", "args": [...]},          # self
 #                               "state_3": {"from": "", "event": "event_self", "args": [...]}, ...}}           # entry
 def generatePlantumlState(hsm, stateData, level, highlight=None):
+    # lobster-trace: HSMCPP.SWR_HSM_202
+    # lobster-trace: HSMCPP.SWR_HSM_092
+    # lobster-trace: HSMCPP.SWR_HSM_200
     plantumlState = ""
     finalStates = []
     offset = generateOffset(level * 4)
@@ -895,9 +1183,18 @@ def generatePlantumlState(hsm, stateData, level, highlight=None):
     # handle substates
     if "states" in stateData:
         plantumlState += f"\n{offset}state {stateData['id']} {{\n"
-        plantumlState += generateStatesList(stateData['states'], level + 1)
+        isParallel = stateData.get("parallel", False)
 
-        for substate in stateData["states"]:
+        if not isParallel:
+            plantumlState += generateStatesList(stateData['states'], level + 1)
+
+        for substateIndex, substate in enumerate(stateData["states"]):
+            if isParallel:
+                # every child of a parallel state is a concurrent region: regions are separated by "--"
+                if substateIndex > 0:
+                    plantumlState += f"{generateOffset((level + 1) * 4)}--\n"
+                if ("states" not in substate) and (substate["type"] not in [STATETYPE_HISTORY, STATETYPE_FINAL]):
+                    plantumlState += f"{generateOffset((level + 1) * 4)}state {substate['id']}\n"
             (substatePlantuml, substateFinalStates) = generatePlantumlState(hsm, substate, level + 1, highlight)
             plantumlState += substatePlantuml
             finalStates += substateFinalStates
@@ -1044,6 +1341,8 @@ def generatePlantumlState(hsm, stateData, level, highlight=None):
 
 
 def generatePlantumlInMemory(hsm, left2right=False, highlight=None):
+    # lobster-trace: HSMCPP.SWR_HSM_092
+    # lobster-trace: HSMCPP.SWR_HSM_165
     plantuml = "@startuml\n\n"
     if left2right is True:
         plantuml += "left to right direction\n\n"
@@ -1064,18 +1363,21 @@ def generatePlantumlInMemory(hsm, left2right=False, highlight=None):
 
 
 def generatePlantuml(hsm, dest, left2right=False, highlight=None):
+    # lobster-trace: HSMCPP.SWR_HSM_092
     plantuml = generatePlantumlInMemory(hsm, left2right, highlight)
 
-    with open(dest, "w") as destFile:
-        destFile.write(plantuml)
+    writeFilesAtomically([(dest, plantuml)])
 
 # ==========================================================================================================
 # Public API
 def generate_code(scxmlPath, dest_dir, class_name, class_suffix, template_hpp=None, template_cpp=None, dest_hpp=None, dest_cpp=None):
+    # lobster-trace: HSMCPP.SWR_HSM_164
+    # lobster-trace: HSMCPP.SWR_HSM_166
     print(f"[scxml2gen] Loading [{scxmlPath}] ...")
     hsm = parseScxml(scxmlPath)
 
     if hsm is not None:
+        validateModel(hsm, scxmlPath)
         print("[scxml2gen] Generating code...")
 
         if dest_hpp is None:
@@ -1096,23 +1398,29 @@ def generate_code(scxmlPath, dest_dir, class_name, class_suffix, template_hpp=No
         generateCppCode(hsm, destHpp, destCpp, class_name, class_suffix, template_hpp, template_cpp)
     else:
         print(f"[scxml2gen] ERROR: failed to parse SCXML: [{scxmlPath}]")
-        exit(2)
+        sys.exit(2)
 
 
 def generate_diagram(scxmlPath, out, left2right):
+    # lobster-trace: HSMCPP.SWR_HSM_165
+    # lobster-trace: HSMCPP.SWR_HSM_166
     print(f"[scxml2gen] Loading [{scxmlPath}] ...")
     hsm = parseScxml(scxmlPath)
 
     if hsm is not None:
+        validateModel(hsm, scxmlPath)
         print(f"[scxml2gen] Generating PlantUML...")
         generatePlantuml(hsm, out, left2right)
     else:
         print(f"[scxml2gen] ERROR: failed to parse SCXML: [{scxmlPath}]")
-        exit(2)
+        sys.exit(2)
 
 # ==========================================================================================================
 # MAIN
-if __name__ == "__main__":
+def main(argv=None):
+    # lobster-trace: HSMCPP.SWR_HSM_162
+    # lobster-trace: HSMCPP.SWR_HSM_163
+    # argv: list of command line arguments (without the program name); None means sys.argv
     # CMD ARGUMENTS
     parser = argparse.ArgumentParser(description='State machine code/diagram generator')
     argsGenType = parser.add_mutually_exclusive_group(required=True)
@@ -1135,27 +1443,35 @@ if __name__ == "__main__":
     parser.add_argument('-dest_dir', '-d', type=str,
                         help='path to folder where to store generated files (ignored if -dest_hpp and -dest_cpp are provided)')
 
+    parser.add_argument('-print_deps', action="store_true",
+                        help='only print the SCXML files included (directly or indirectly) by -scxml, one path per line, '
+                             'and exit (used by the CMake integration to track dependencies)')
     parser.add_argument('-left2right', '-l2r', action="store_true", help='generate Plantuml diagram with left to right layout (only for -plantuml)')
     parser.add_argument('-out', '-o', type=str, help='path for storing generated Plantuml file (only for -plantuml)')
 
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+
+    if args.print_deps:
+        for curFile in listIncludedFiles(args.scxml):
+            print(os.path.abspath(curFile))
+        sys.exit(0)
 
     if args.code:
         if (args.scxml is None) or (args.class_name is None) or (args.template_hpp is None) or (
                 args.template_cpp is None):
             print("ERROR: scxml, class_name, template_hpp or template_cpp was not provided")
-            exit(1)
+            sys.exit(1)
         if ((args.dest_hpp is None) and (args.dest_cpp is not None)) or (
                 (args.dest_hpp is not None) and (args.dest_cpp is None)):
             print("ERROR: both dest_cpp and dest_hpp must be provided")
-            exit(1)
+            sys.exit(1)
         if (args.dest_hpp is None) and (args.dest_cpp is None) and (args.dest_dir is None):
             print("ERROR: destination was not provided")
-            exit(1)
+            sys.exit(1)
     elif args.plantuml:
         if args.out is None:
             print("ERROR: -out option was not specified")
-            exit(1)
+            sys.exit(1)
 
     # ==========================================================================================================
     if args.code:
@@ -1164,4 +1480,8 @@ if __name__ == "__main__":
         generate_diagram(args.scxml, args.out, args.left2right)
     else:
         print("ERROR: must specify -code or -plantuml")
-        exit(1)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

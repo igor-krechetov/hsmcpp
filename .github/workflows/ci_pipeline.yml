@@ -108,6 +108,8 @@ jobs:
       platform: 'ubuntu'
       install_qt: 'ON'
       install_glibmm: 'ON'
+      python_tests_recipe: 'test_scxml2gen'
+      install_plantuml: 'ON'
 
   # --------------------------------------------------------
   # Validate TRLC requirements, render the requirements HTML + LOBSTER coverage

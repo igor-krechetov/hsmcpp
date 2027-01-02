@@ -77,8 +77,11 @@ def getCallbackName(elem):
                 if elemCallback.text is not None:
                     foundScript = True
                     if isStateActionDefinition(elemCallback.text)[0] is False:
-                        callback = elemCallback.text
-                        break
+                        if callback is None:
+                            callback = elemCallback.text
+                        else:
+                            print(f"WARNING: skipping callback script <{elemCallback.text}> in {getTag(elem.tag)} element "
+                                  f"(only the first callback script <{callback}> is used)\n{dumpXmlElement(elem)}")
             if foundScript is False:
                 print(f"WARNING: skipping {getTag(elem.tag)} element because it doesn't have callback defined "
                       f"(<script> element is not defined or has empty value)\n{dumpXmlElement(elem)}")

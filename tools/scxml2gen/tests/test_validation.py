@@ -288,13 +288,23 @@ def test_179_invoke_without_srcexpr_warns(tool):
     assert "WARNING" in res.output and "invoke" in res.output
 
 
-@pytest.mark.xfail(strict=True, reason="SWR_HSM_179: extra callback scripts after the first are skipped silently")
 @pytest.mark.parametrize("hook", ["onentry", "onexit"])
 def test_179_extra_callback_script_warns(tool, hook):
     # lobster-trace: HSMCPP.SWR_HSM_179
     res = tool.code(tool.scxml(f'<state id="A"><{hook}><script>first</script><script>second</script></{hook}></state>'))
     assert res.returncode == 0
     assert "WARNING" in res.output and "second" in res.output
+
+
+def test_179_one_warning_per_extra_callback_script(tool):
+    # lobster-trace: HSMCPP.SWR_HSM_179
+    res = tool.code(tool.scxml('<state id="A"><onentry><script>one</script><script>two</script>'
+                               '<script>start_timer(T, 1, true)</script><script>three</script></onentry></state>'))
+    assert res.returncode == 0
+    warned = [l for l in res.output.splitlines() if l.startswith("WARNING")]
+    assert len(warned) == 2
+    assert "<two>" in warned[0] and "<three>" in warned[1]
+    assert "virtual bool one(" in res.read("GenBase.hpp")
 
 
 @pytest.mark.parametrize("cond,expected", [("chk is true", "true"), ("chk is false", "false"), ("chk", "true")])

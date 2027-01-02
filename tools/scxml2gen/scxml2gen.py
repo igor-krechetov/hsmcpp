@@ -4,6 +4,7 @@
 import os
 import re
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 import argparse
 
@@ -623,11 +624,38 @@ def renderTemplate(genVars, templatePath):
     return result
 
 
+def writeFilesAtomically(files):
+    # lobster-trace: HSMCPP.SWR_HSM_168
+    # files: list of (path, text). Every text is written to a temporary file next to its destination first and
+    # the destinations are replaced only when all of them were written, so a failure leaves existing files
+    # unchanged and creates no empty or partial output.
+    temporary = []
+    try:
+        for destPath, text in files:
+            fd, tmpPath = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(destPath)),
+                                           prefix=os.path.basename(destPath) + ".", suffix=".tmp")
+            temporary.append((tmpPath, destPath))
+            with os.fdopen(fd, "w") as tmpFile:
+                tmpFile.write(text)
+            # mkstemp creates the file private (0600); give it the mode a plain open() would use
+            currentUmask = os.umask(0)
+            os.umask(currentUmask)
+            os.chmod(tmpPath, 0o666 & ~currentUmask)
+        for tmpPath, destPath in temporary:
+            os.replace(tmpPath, destPath)
+        temporary = []
+    except OSError as err:
+        print(f"ERROR: can't write output file: {err}")
+        sys.exit(7)
+    finally:
+        for tmpPath, _ in temporary:
+            if os.path.exists(tmpPath):
+                os.remove(tmpPath)
+
+
 def generateFile(genVars, templatePath, destPath):
     # lobster-trace: HSMCPP.SWR_HSM_193
-    text = renderTemplate(genVars, templatePath)
-    with open(destPath, "w") as fileDestination:
-        fileDestination.write(text)
+    writeFilesAtomically([(destPath, renderTemplate(genVars, templatePath))])
 
 
 def prepareHsmcppTransitionCallbackDeclaration(funcName):
@@ -947,8 +975,10 @@ def generateCppCode(hsm, pathHpp, pathCpp, class_name, class_suffix, template_hp
                     "HSM_TRANSITION_ACTIONS", "HSM_TRANSITION_CONDITIONS"]:
         genVars[curName] = sorted(genVars[curName])
 
-    generateFile(genVars, template_hpp, pathHpp)
-    generateFile(genVars, template_cpp, pathCpp)
+    # both files are rendered before any of them is written
+    textHpp = renderTemplate(genVars, template_hpp)
+    textCpp = renderTemplate(genVars, template_cpp)
+    writeFilesAtomically([(pathHpp, textHpp), (pathCpp, textCpp)])
 
 
 # ==========================================================================================================
@@ -1296,8 +1326,7 @@ def generatePlantuml(hsm, dest, left2right=False, highlight=None):
     # lobster-trace: HSMCPP.SWR_HSM_092
     plantuml = generatePlantumlInMemory(hsm, left2right, highlight)
 
-    with open(dest, "w") as destFile:
-        destFile.write(plantuml)
+    writeFilesAtomically([(dest, plantuml)])
 
 # ==========================================================================================================
 # Public API

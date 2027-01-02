@@ -1,4 +1,6 @@
 """Command-line interface: SWR_HSM_162..166, 168, 170."""
+import os
+
 import pytest
 
 from conftest import TEMPLATE_CPP, TEMPLATE_HPP
@@ -179,7 +181,6 @@ def test_168_model_error_keeps_existing_output(tool):
     assert (tool.out / "GenBase.cpp").read_text() == "OLD CPP"
 
 
-@pytest.mark.xfail(strict=True, reason="SWR_HSM_168: destination is opened (truncated) before template errors are detected")
 def test_168_template_error_leaves_no_partial_output(tool):
     # lobster-trace: HSMCPP.SWR_HSM_168
     bad = tool.write("bad.tpl", "head\n~~~BLOCK:NO_SUCH_VARIABLE~~~\nx\n~~~BLOCK_END~~~\n")
@@ -238,3 +239,28 @@ def test_167_malformed_included_file_names_the_include(tool):
     assert res.returncode != 0
     assert "ERROR" in res.output and "broken.scxml" in res.output
     assert "Traceback" not in res.output
+
+
+def test_168_write_failure_leaves_no_partial_output(tool):
+    # lobster-trace: HSMCPP.SWR_HSM_168
+    (tool.out / "GenBase.hpp").write_text("OLD HPP")
+    res = tool.run("-code", "-s", tool.scxml(BODY), "-c", "Gen", "-thpp", TEMPLATE_HPP, "-tcpp", TEMPLATE_CPP,
+                   "-dhpp", tool.out / "GenBase.hpp", "-dcpp", tool.out / "missing_dir" / "GenBase.cpp")
+    assert res.returncode != 0
+    assert "ERROR" in res.output and "Traceback" not in res.output
+    assert sorted(p.name for p in tool.out.iterdir()) == ["GenBase.hpp"]
+    assert (tool.out / "GenBase.hpp").read_text() == "OLD HPP"
+
+
+def test_168_output_files_have_regular_permissions(tool):
+    # lobster-trace: HSMCPP.SWR_HSM_168
+    assert tool.code(tool.scxml(BODY)).returncode == 0
+    mask = os.umask(0)
+    os.umask(mask)
+    assert (tool.out / "GenBase.cpp").stat().st_mode & 0o777 == 0o666 & ~mask
+
+
+def test_168_successful_run_leaves_no_temporary_files(tool):
+    # lobster-trace: HSMCPP.SWR_HSM_168
+    assert tool.code(tool.scxml(BODY)).returncode == 0
+    assert sorted(p.name for p in tool.out.iterdir()) == ["GenBase.cpp", "GenBase.hpp"]

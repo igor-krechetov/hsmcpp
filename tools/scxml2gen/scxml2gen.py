@@ -407,6 +407,7 @@ _parsingStack = []
 
 
 def parseScxml(path, namePrefix = ""):
+    # lobster-trace: HSMCPP.SWR_HSM_177
     # lobster-trace: HSMCPP.SWR_HSM_087
     # lobster-trace: HSMCPP.SWR_HSM_167
     # lobster-trace: HSMCPP.SWR_HSM_174
@@ -466,6 +467,7 @@ def iterStates(states):
 
 
 def validateModel(hsm, scxmlPath):
+    # lobster-trace: HSMCPP.SWR_HSM_91
     # lobster-trace: HSMCPP.SWR_HSM_172
     # lobster-trace: HSMCPP.SWR_HSM_173
     # lobster-trace: HSMCPP.SWR_HSM_176
@@ -777,6 +779,7 @@ def prepareStateExitCallbackPtr(name):
 
 
 def generateCppCode(hsm, pathHpp, pathCpp, class_name, class_suffix, template_hpp, template_cpp):
+    # lobster-trace: HSMCPP.SWR_HSM_170
     # lobster-trace: HSMCPP.SWR_HSM_180
     # lobster-trace: HSMCPP.SWR_HSM_181
     # lobster-trace: HSMCPP.SWR_HSM_182

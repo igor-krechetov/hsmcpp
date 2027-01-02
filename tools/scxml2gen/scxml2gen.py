@@ -281,6 +281,9 @@ def parseScxmlStates(parentElement, rootDir, namePrefix):
                                 "transitions": []}
                     validateIdentifier(newState["id"])
 
+                    if getTag(curState.tag) == "parallel":
+                        newState["parallel"] = True
+
                     if getTag(curState.tag) == "final":
                         newState["type"] = STATETYPE_FINAL
                         if "event" in curState.attrib:
@@ -1097,6 +1100,7 @@ def preparePlantumlTransition(offset, fromState, toState, curTransition, highlig
 #                               "state_4": {"from": "state_4", "event": "event_self", "args": [...]},          # self
 #                               "state_3": {"from": "", "event": "event_self", "args": [...]}, ...}}           # entry
 def generatePlantumlState(hsm, stateData, level, highlight=None):
+    # lobster-trace: HSMCPP.SWR_HSM_202
     # lobster-trace: HSMCPP.SWR_HSM_092
     # lobster-trace: HSMCPP.SWR_HSM_200
     plantumlState = ""
@@ -1155,9 +1159,18 @@ def generatePlantumlState(hsm, stateData, level, highlight=None):
     # handle substates
     if "states" in stateData:
         plantumlState += f"\n{offset}state {stateData['id']} {{\n"
-        plantumlState += generateStatesList(stateData['states'], level + 1)
+        isParallel = stateData.get("parallel", False)
 
-        for substate in stateData["states"]:
+        if not isParallel:
+            plantumlState += generateStatesList(stateData['states'], level + 1)
+
+        for substateIndex, substate in enumerate(stateData["states"]):
+            if isParallel:
+                # every child of a parallel state is a concurrent region: regions are separated by "--"
+                if substateIndex > 0:
+                    plantumlState += f"{generateOffset((level + 1) * 4)}--\n"
+                if ("states" not in substate) and (substate["type"] not in [STATETYPE_HISTORY, STATETYPE_FINAL]):
+                    plantumlState += f"{generateOffset((level + 1) * 4)}state {substate['id']}\n"
             (substatePlantuml, substateFinalStates) = generatePlantumlState(hsm, substate, level + 1, highlight)
             plantumlState += substatePlantuml
             finalStates += substateFinalStates

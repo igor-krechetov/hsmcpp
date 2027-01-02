@@ -92,10 +92,25 @@ def test_200_entry_points_drawn_from_initial_pseudostate(tool):
     assert re.search(r"\[\*\] --> C2\s*$", text, re.M)
 
 
-@pytest.mark.xfail(strict=True, reason="SWR_HSM_202: parallel children are drawn as ordinary substates, without region separators")
 def test_202_parallel_regions_are_concurrent(tool):
     # lobster-trace: HSMCPP.SWR_HSM_202
     text = tool.puml('<parallel id="P"><state id="R1"><state id="R1a"/></state><state id="R2"/>'
                      '<state id="R3"/></parallel>')
     block = re.search(r"state P \{(.*)\n\}", text, re.S).group(1)
     assert len(re.findall(r"^\s*--\s*$", block, re.M)) == 2
+
+
+def test_202_non_parallel_composite_has_no_region_separator(tool):
+    # lobster-trace: HSMCPP.SWR_HSM_202
+    text = tool.puml('<state id="S"><state id="S1"/><state id="S2"/></state>')
+    assert not re.search(r"^\s*--\s*$", text, re.M)
+
+
+@pytest.mark.skipif(shutil.which("plantuml") is None, reason="plantuml is not installed")
+def test_202_parallel_diagram_renders_without_errors(tool):
+    # lobster-trace: HSMCPP.SWR_HSM_202
+    tool.puml('<parallel id="P"><state id="R1" initial="R1a"><state id="R1a"><transition event="GO" target="R1b"/></state>'
+              '<state id="R1b"/></state><state id="R2"><transition event="X" target="R2"/></state></parallel>')
+    proc = subprocess.run(["plantuml", "-checkonly", str(tool.out / "d.puml")], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "error" not in (proc.stdout + proc.stderr).lower()

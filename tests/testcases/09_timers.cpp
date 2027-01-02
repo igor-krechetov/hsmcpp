@@ -43,6 +43,45 @@ TEST_F(ABCHsm, timers_onentry) {
     EXPECT_EQ(mStateCounterC, 1);
 }
 
+TEST_F(ABCHsm, timers_plain_integer_interval) {
+    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_063,HSMCPP.SWR_HSM_080");
+    TEST_DESCRIPTION("Timer action interval given as an integer type without its own Variant overload still starts "
+                     "the timer (on ESP32 this is int, on 64-bit Linux it is long long)");
+
+    //-------------------------------------------
+    // PRECONDITIONS
+    const TimerID_t timer1 = 1;
+    const long long timer1Duration = 100;
+
+    registerState<ABCHsm>(AbcState::A);
+    registerState<ABCHsm>(AbcState::B);
+    registerState<ABCHsm>(AbcState::C, this, &ABCHsm::onC);
+
+    registerTransition<ABCHsm>(AbcState::A, AbcState::B, AbcEvent::E1);
+    registerTransition<ABCHsm>(AbcState::B, AbcState::C, AbcEvent::E2);
+
+    registerTimer(timer1, AbcEvent::E2);
+    registerStateAction(AbcState::B,
+                        StateActionTrigger::ON_STATE_ENTRY,
+                        StateAction::START_TIMER,
+                        timer1,
+                        timer1Duration,
+                        true);
+    initializeHsm();
+
+    ASSERT_TRUE(transitionSync(AbcEvent::E1, TIMEOUT_SYNC_TRANSITION));
+    ASSERT_TRUE(compareStateLists(getActiveStates(), {AbcState::B}));
+
+    //-------------------------------------------
+    // ACTIONS
+    std::this_thread::sleep_for(std::chrono::milliseconds(timer1Duration + 50));
+
+    //-------------------------------------------
+    // VALIDATION
+    EXPECT_TRUE(compareStateLists(getActiveStates(), {AbcState::C}));
+    EXPECT_EQ(mStateCounterC, 1);
+}
+
 TEST_F(ABCHsm, timers_onexit) {
     TEST_REQUIREMENTS("HSMCPP.SWR_HSM_063");
     TEST_DESCRIPTION("Validate that timer actions can be executed on state exit");

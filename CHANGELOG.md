@@ -1,6 +1,11 @@
 # Changelog
 All notable changes to project will be documented in this file.
 
+## [1.2.6] - 2027-01-01
+### Fixed
+- Timers started from actions did not run on ESP32 and ARM when the interval was a plain `int`.
+- `Variant` stored integer types without a dedicated overload (such as `int` on ESP32 or `long long` on 64-bit Linux) as a custom type instead of a number.
+
 ## [1.2.5] - 2026-12-31
 ### Fixed
 - Arduino IDE and PlatformIO packages contained outdated duplicate sources, causing "multiple definition" link errors with Arduino CLI.

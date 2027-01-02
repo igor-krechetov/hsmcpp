@@ -10,6 +10,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -40,6 +41,54 @@ using VariantVector_t = std::vector<Variant>;
 using VariantList_t = std::list<Variant>;
 using VariantMap_t = std::map<Variant, Variant>;
 using VariantPair_t = std::pair<Variant, Variant>;  ///< Provides a way to store two values as a single unit.
+
+namespace detail {
+/**
+ * @brief Maps an integer size and signedness to the fixed-width type Variant stores it as.
+ * @details Plain integer types (int, long, long long, char, ...) don't always match one of the
+ * fixed-width typedefs: on ESP32 and ARM int32_t is long, so int is a separate type, and on
+ * 64-bit Linux long long is separate from int64_t. Variant uses this map to store every integer
+ * type as the fixed-width type with the same size and signedness.
+ */
+template <std::size_t Size, bool IsSigned>
+struct FixedWidthInteger {};
+template <>
+struct FixedWidthInteger<1u, true> {
+    using type = int8_t;
+};
+template <>
+struct FixedWidthInteger<2u, true> {
+    using type = int16_t;
+};
+template <>
+struct FixedWidthInteger<4u, true> {
+    using type = int32_t;
+};
+template <>
+struct FixedWidthInteger<8u, true> {
+    using type = int64_t;
+};
+template <>
+struct FixedWidthInteger<1u, false> {
+    using type = uint8_t;
+};
+template <>
+struct FixedWidthInteger<2u, false> {
+    using type = uint16_t;
+};
+template <>
+struct FixedWidthInteger<4u, false> {
+    using type = uint32_t;
+};
+template <>
+struct FixedWidthInteger<8u, false> {
+    using type = uint64_t;
+};
+
+/** @brief True for integer types other than bool (bool has its own Variant type). */
+template <typename T>
+struct IsPlainInteger : std::integral_constant<bool, std::is_integral<T>::value && !std::is_same<T, bool>::value> {};
+}  // namespace detail
 
 // cppcheck-suppress misra-c2012-20.7 ; parentheses are not needed
 #define DEF_CONSTRUCTOR(_val_type, _internal_type)               \
@@ -81,7 +130,7 @@ using VariantPair_t = std::pair<Variant, Variant>;  ///< Provides a way to store
  * Variant v; // v is empty and has Type::UNKNOWN
  *
  * if (!v) {
- *      v = 42; // v now contains numeric value (usually Type::BYTE_4, but depends on compiler)
+ *      v = 42; // v now contains numeric value (Type::BYTE_4 when int is 32-bit)
  *      std::cout << "v is an int: " << v.isNumeric() << std::endl; // output: v is an int: 1
  *      std::cout << "v == 42: " << (v == Variant(42)) << std::endl; // output: v == 42: 1
  *      std::cout << "v == \"42\": " << (v.toString() == "42") << std::endl; // output: v == "42": 1
@@ -272,7 +321,11 @@ public:
     template <typename TFirst, typename TSecond>
     explicit Variant(const TFirst& first, const TSecond& second);
 
-    /** @brief Constructs a new variant object of type Type::CUSTOM using custom types. */
+    /**
+     * @brief Constructs a new variant object of type Type::CUSTOM using custom types.
+     * @details Integer types without a dedicated constructor (for example int on platforms where
+     * int32_t is long) are stored as the numeric type with the same size and signedness instead.
+     */
     template <typename T>
     explicit Variant(const T& v);
 
@@ -683,6 +736,13 @@ private:
     template <typename T>
     void assign(const T& v, const Type t);
 
+    // integer type without a dedicated overload: store as the matching fixed-width numeric type
+    template <typename T>
+    void assignGeneric(const T& v, std::true_type isInteger);
+    // any other type: store as Type::CUSTOM
+    template <typename T>
+    void assignGeneric(const T& v, std::false_type isInteger);
+
     template <typename T>
     inline std::shared_ptr<T> value() const;
 
@@ -720,7 +780,7 @@ Variant Variant::make(const TFirst& first, const TSecond& second) {
 
 template <typename T>
 Variant Variant::make(const T& v) {
-    return makeCustom(v);
+    return Variant(v);
 }
 
 template <typename T>
@@ -780,13 +840,27 @@ Variant::Variant(const TFirst& first, const TSecond& second)
 
 template <typename T>
 Variant::Variant(const T& v) {
-    assign(v, Type::CUSTOM);
+    assignGeneric(v, detail::IsPlainInteger<T>());
 }
 
 template <typename T>
 Variant& Variant::operator=(const T& v) {
-    assign(v, Type::CUSTOM);
+    assignGeneric(v, detail::IsPlainInteger<T>());
     return *this;
+}
+
+template <typename T>
+void Variant::assignGeneric(const T& v, std::true_type isInteger) {
+    (void)isInteger;
+    using FixedWidth_t = typename detail::FixedWidthInteger<sizeof(T), std::is_signed<T>::value>::type;
+    // resolves to the non-template operator= of the fixed-width type, which sets the numeric type
+    (void)operator=(static_cast<FixedWidth_t>(v));
+}
+
+template <typename T>
+void Variant::assignGeneric(const T& v, std::false_type isInteger) {
+    (void)isInteger;
+    assign(v, Type::CUSTOM);
 }
 
 Variant::Type Variant::getType() const {

@@ -1165,6 +1165,87 @@ TEST(variant, variadic_arguments) {
     EXPECT_TRUE(resultByValue[i++].isBool());
 }
 
+// Expected Variant type for an integer type: the fixed-width numeric type with the same size and signedness
+template <typename T>
+Variant::Type expectedIntegerType() {
+    const bool isSigned = std::is_signed<T>::value;
+    Variant::Type result = Variant::Type::UNKNOWN;
+
+    switch (sizeof(T)) {
+        case 1u:
+            result = (isSigned ? Variant::Type::BYTE_1 : Variant::Type::UBYTE_1);
+            break;
+        case 2u:
+            result = (isSigned ? Variant::Type::BYTE_2 : Variant::Type::UBYTE_2);
+            break;
+        case 4u:
+            result = (isSigned ? Variant::Type::BYTE_4 : Variant::Type::UBYTE_4);
+            break;
+        case 8u:
+            result = (isSigned ? Variant::Type::BYTE_8 : Variant::Type::UBYTE_8);
+            break;
+        default:
+            break;
+    }
+
+    return result;
+}
+
+template <typename T>
+void checkPlainIntegerType(const T value, const char* typeName) {
+    const Variant::Type expectedType = expectedIntegerType<T>();
+    const int64_t expectedValue = static_cast<int64_t>(value);
+
+    // constructor
+    const Variant vCtor(value);
+    EXPECT_EQ(vCtor.getType(), expectedType) << "constructor: " << typeName;
+    EXPECT_EQ(vCtor.toInt64(), expectedValue) << "constructor: " << typeName;
+
+    // make()
+    const Variant vMake = Variant::make(value);
+    EXPECT_EQ(vMake.getType(), expectedType) << "make: " << typeName;
+    EXPECT_EQ(vMake.toInt64(), expectedValue) << "make: " << typeName;
+
+    // operator=
+    Variant vAssign;
+    vAssign = value;
+    EXPECT_EQ(vAssign.getType(), expectedType) << "operator=: " << typeName;
+    EXPECT_EQ(vAssign.toInt64(), expectedValue) << "operator=: " << typeName;
+
+    // same path the library uses for action and transition arguments
+    VariantVector_t args;
+    args.emplace_back(value);
+    EXPECT_EQ(args[0].getType(), expectedType) << "emplace_back: " << typeName;
+    EXPECT_EQ(args[0].toInt64(), expectedValue) << "emplace_back: " << typeName;
+
+    // numeric comparison with the same value stored as int64_t
+    EXPECT_EQ(vCtor, Variant(expectedValue)) << "compare: " << typeName;
+}
+
+TEST(variant, plain_integer_types) {
+    TEST_REQUIREMENTS("HSMCPP.SWR_HSM_139");
+    TEST_DESCRIPTION("integer types without a dedicated overload (int on ESP32/ARM, long long on 64-bit Linux) are "
+                     "stored as numeric values, not as custom types");
+
+    //-------------------------------------------
+    // PRECONDITIONS, ACTIONS, VALIDATION
+    checkPlainIntegerType<char>(static_cast<char>(65), "char");
+    checkPlainIntegerType<signed char>(static_cast<signed char>(-5), "signed char");
+    checkPlainIntegerType<unsigned char>(static_cast<unsigned char>(200), "unsigned char");
+    checkPlainIntegerType<short>(static_cast<short>(-1234), "short");
+    checkPlainIntegerType<unsigned short>(static_cast<unsigned short>(60000), "unsigned short");
+    checkPlainIntegerType<int>(1000, "int");
+    checkPlainIntegerType<unsigned int>(4000000000u, "unsigned int");
+    checkPlainIntegerType<long>(-100000L, "long");
+    checkPlainIntegerType<unsigned long>(100000UL, "unsigned long");
+    checkPlainIntegerType<long long>(-5000000000LL, "long long");
+    checkPlainIntegerType<unsigned long long>(5000000000ULL, "unsigned long long");
+
+    // bool keeps its own type, and non-integer custom types are still stored as CUSTOM
+    EXPECT_TRUE(Variant(true).isBool());
+    EXPECT_TRUE(Variant(CustomType("a", 1)).isCustomType());
+}
+
 TEST(variant, empty) {
     TEST_REQUIREMENTS("HSMCPP.SWR_HSM_139");
     TEST_DESCRIPTION("variant object can be empty and not contain any data");

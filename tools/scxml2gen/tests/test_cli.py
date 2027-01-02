@@ -236,14 +236,17 @@ def test_167_unreadable_file_reported_as_error(tool):
     src = tool.scxml(BODY, name="locked.scxml")
     src.chmod(0)
     try:
-        if src.read_bytes() is not None:  # running as root: permissions do not apply
-            pytest.skip("file is readable despite mode 000")
-    except PermissionError:
-        pass
-    res = tool.code(src)
-    assert res.returncode != 0
-    assert "ERROR" in res.output and "locked.scxml" in res.output
-    assert "Traceback" not in res.output
+        try:
+            if src.read_bytes() is not None:  # running as root: permissions do not apply
+                pytest.skip("file is readable despite mode 000")
+        except PermissionError:
+            pass
+        res = tool.code(src)
+        assert res.returncode != 0
+        assert "ERROR" in res.output and "locked.scxml" in res.output
+        assert "Traceback" not in res.output
+    finally:
+        src.chmod(0o644)  # keep the build dir readable for CI artifact upload
 
 
 def test_167_malformed_included_file_names_the_include(tool):

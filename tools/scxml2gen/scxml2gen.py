@@ -609,7 +609,7 @@ def renderTemplate(genVars, templatePath):
                         blockLine = applySingleVariableToLine(blockLine, currentBlockVariable, curVariableValue)
                         blockLine = applySingleVariableToLine(blockLine, "BLOCK_ITEM_INDEX", str(blockItemIndex))
                         result += applyGenVariablesToLine(genVars, blockLine)
-                        blockItemIndex += 1
+                    blockItemIndex += 1
 
                 currentBlock = None
                 currentBlockVariable = None

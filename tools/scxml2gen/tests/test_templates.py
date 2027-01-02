@@ -76,7 +76,6 @@ def test_195_block_is_not_emitted_when_variable_is_empty(tool):
     assert out == "a\nb\n"
 
 
-@pytest.mark.xfail(strict=True, reason="SWR_HSM_195: BLOCK_ITEM_INDEX is incremented per template line, not per element")
 def test_195_block_index_counts_elements_for_multi_line_blocks(tool):
     # lobster-trace: HSMCPP.SWR_HSM_195
     out = expand(tool, "~~~BLOCK:ENUM_STATES_ITEM~~~\n// state @ENUM_STATES_ITEM@\nconst @BLOCK_ITEM_INDEX@\n"

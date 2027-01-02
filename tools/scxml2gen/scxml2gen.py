@@ -32,7 +32,7 @@ def isStateActionDefinition(identifier):
     isAction = False
     actionFunc = ""
     actionArgs = []
-    p = re.compile("^(start_timer|stop_timer|restart_timer|transition)\((.*)\)$")
+    p = re.compile(r"^(start_timer|stop_timer|restart_timer|transition)\((.*)\)$")
     m = p.match(identifier)
     if m is not None:
         isAction = True
@@ -123,7 +123,7 @@ def getStateActions(elem):
     # lobster-trace: HSMCPP.SWR_HSM_210
     actions = {}
     nodes = ["onentry", "onexit"]
-    p = re.compile("^(start_timer|stop_timer|restart_timer|transition)\((.*)\)$")
+    p = re.compile(r"^(start_timer|stop_timer|restart_timer|transition)\((.*)\)$")
 
     for nodeName in nodes:
         curNode = xmlFind(elem, nodeName)

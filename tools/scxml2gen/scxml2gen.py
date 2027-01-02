@@ -159,6 +159,7 @@ def xmlFindAll(node, tag):
 
 
 def parseScxmlStates(parentElement, rootDir, namePrefix):
+    # lobster-trace: HSMCPP.SWR_HSM_175
     # lobster-trace: HSMCPP.SWR_HSM_172
     # lobster-trace: HSMCPP.SWR_HSM_174
     # lobster-trace: HSMCPP.SWR_HSM_087
@@ -209,6 +210,15 @@ def parseScxmlStates(parentElement, rootDir, namePrefix):
                 print(f"ERROR: <initial> element doesn't have transition defined or that transition "
                       f"doesnt have target (parent state [{parentElement.attrib.get('id', 'scxml')}])\n{dumpXmlElement(parentElement)}")
                 exit(3)
+
+    # default initial state: first child state in document order (parallel states enter all children;
+    # composed parents get their initial state from the included file)
+    if (len(initialStates) == 0) and (getTag(parentElement.tag) != "parallel") \
+            and ('src' not in parentElement.attrib) and (xmlFind(parentElement, "include") is None):
+        for curChild in parentElement:
+            if (getTag(curChild.tag) in ["state", "parallel", "final"]) and ("id" in curChild.attrib):
+                initialStates = [namePrefix + curChild.attrib["id"]]
+                break
 
     if 'src' in parentElement.attrib:
         includePath = os.path.join(rootDir, parentElement.attrib['src'])

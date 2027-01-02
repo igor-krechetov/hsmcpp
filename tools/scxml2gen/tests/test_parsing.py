@@ -119,7 +119,7 @@ _SUB = ('<state id="S1"><transition event="NEXT" target="S2"/></state>'
 def test_197_src_children_are_prefixed(tool):
     # lobster-trace: HSMCPP.SWR_HSM_197
     hpp, cpp = _compose(tool, _SUB)
-    assert "registerSubstate(GenStates::Host, GenStates::Host__S1)" in cpp
+    assert "registerSubstateEntryPoint(GenStates::Host, GenStates::Host__S1)" in cpp  # first state is the default
     assert "registerSubstate(GenStates::Host, GenStates::Host__S2)" in cpp
     assert "registerTransition(GenStates::Host__S1, GenStates::Host__S2, GenEvents::NEXT)" in cpp
     assert "registerTransition(GenStates::Host__S2, GenStates::Host__S1, GenEvents::BACK)" in cpp
@@ -138,7 +138,7 @@ def test_198_xinclude_only_child_is_prefixed(tool):
     res = tool.code(tool.scxml(f'<state id="Host" {XI}><xi:include href="sub.scxml"/></state>', 'initial="Host"'))
     assert res.returncode == 0, res.output
     cpp = res.read("GenBase.cpp")
-    assert "registerSubstate(GenStates::Host, GenStates::Host__S1)" in cpp
+    assert "registerSubstateEntryPoint(GenStates::Host, GenStates::Host__S1)" in cpp
     assert "WARNING" not in res.output
 
 
@@ -149,7 +149,7 @@ def test_198_xinclude_next_to_other_states_not_prefixed_with_warning(tool):
                                'initial="Host"'))
     assert res.returncode == 0, res.output
     cpp = res.read("GenBase.cpp")
-    assert "registerSubstate(GenStates::Host, GenStates::S1)" in cpp
+    assert "registerSubstateEntryPoint(GenStates::Host, GenStates::S1)" in cpp  # initial state of the included file
     assert "Host__S1" not in cpp
     assert "WARNING" in res.output
 

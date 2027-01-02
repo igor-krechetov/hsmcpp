@@ -118,14 +118,12 @@ def test_174_valid_initial_accepted(tool):
     tool.generate('<state id="A"/><state id="B"/>', attrs='initial="B"')
 
 
-@pytest.mark.xfail(strict=True, reason="SWR_HSM_175: root without initial generates an empty initial state")
 def test_175_root_default_initial_is_first_child(tool):
     # lobster-trace: HSMCPP.SWR_HSM_175
     _, cpp = tool.generate('<state id="First"/><state id="Second"/>')
     assert "HierarchicalStateMachine(GenStates::First)" in cpp
 
 
-@pytest.mark.xfail(strict=True, reason="SWR_HSM_175: composite state without initial gets no entry point")
 def test_175_composite_default_initial_is_first_child(tool):
     # lobster-trace: HSMCPP.SWR_HSM_175
     _, cpp = tool.generate('<state id="P"><state id="C1"/><state id="C2"/></state>', attrs='initial="P"')

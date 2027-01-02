@@ -188,7 +188,6 @@ def test_177_xinclude_without_href(tool):
     fails(tool, '<state id="A"><xi:include xmlns:xi="http://www.w3.org/2001/XInclude"/></state>', needle="href")
 
 
-@pytest.mark.xfail(strict=True, reason="SWR_HSM_177: a file including itself ends in RecursionError")
 def test_177_self_include(tool):
     # lobster-trace: HSMCPP.SWR_HSM_177
     tool.write("self.scxml", scxml_doc('<state id="A" src="self.scxml"/>'))
@@ -198,7 +197,6 @@ def test_177_self_include(tool):
     assert "ERROR" in res.output
 
 
-@pytest.mark.xfail(strict=True, reason="SWR_HSM_177: an include cycle ends in RecursionError")
 def test_177_indirect_include_cycle(tool):
     # lobster-trace: HSMCPP.SWR_HSM_177
     tool.write("a.scxml", scxml_doc('<state id="A" src="b.scxml"/>'))

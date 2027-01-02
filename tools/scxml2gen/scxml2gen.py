@@ -394,12 +394,19 @@ def parseScxmlStates(parentElement, rootDir, namePrefix):
 #                "states": [...]
 #            }
 #       ]
+# files currently being parsed (used to detect files which include themselves)
+_parsingStack = []
+
+
 def parseScxml(path, namePrefix = ""):
     # lobster-trace: HSMCPP.SWR_HSM_087
     # lobster-trace: HSMCPP.SWR_HSM_174
     hsm = None
+    realPath = os.path.realpath(path)
 
-    if os.path.exists(path):
+    if realPath in _parsingStack:
+        print(f"ERROR: file includes itself (include cycle): [{path}]")
+    elif os.path.exists(path):
         pathDir = os.path.dirname(path)
         tree = ET.parse(path)
         rootScxml = tree.getroot()
@@ -410,7 +417,11 @@ def parseScxml(path, namePrefix = ""):
                 initialState = namePrefix + rootScxml.attrib["initial"]
             else:
                 initialState = ""
-            states = parseScxmlStates(rootScxml, pathDir, namePrefix)
+            _parsingStack.append(realPath)
+            try:
+                states = parseScxmlStates(rootScxml, pathDir, namePrefix)
+            finally:
+                _parsingStack.pop()
             isCorrectInitialState = False
 
             for curState in states:

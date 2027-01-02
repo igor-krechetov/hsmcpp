@@ -17,6 +17,7 @@ trlc==3.0.1
 bmw-lobster-core==1.0.6
 bmw-lobster-tool-trlc==1.0.6
 bmw-lobster-tool-gtest==1.0.6
+bmw-lobster-tool-python==1.0.6
 
 # Tests for tools/scxml2gen (`just test_scxml2gen`); the tool itself is stdlib-only
 pytest

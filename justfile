@@ -178,6 +178,10 @@ req_build mode="req":
         doxygen config/lobster/Doxyfile
         python3 scripts/requirements/doxygen_to_lobster.py --all {{BUILD_DIR}}/doxygen/xml "$OUT/code.lobster"
         python3 scripts/requirements/extract_cpp_trace.py --tests "$OUT/tests_static.lobster" tests
+        # Python sources (scxml2gen): lobster-python tags -> separate .lobster
+        # files that lobster.conf adds as extra sources of Code / Unit Tests.
+        lobster-python --out "$OUT/code_py.lobster" tools/scxml2gen/scxml2gen.py
+        lobster-python --activity --out "$OUT/tests_py.lobster" tools/scxml2gen/tests
         python3 scripts/requirements/render_html.py "$OUT/hsmcpp_requirements.html"
     else
         # Requirements only — no code/test columns.

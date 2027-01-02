@@ -47,10 +47,10 @@ def validateIdentifier(identifier):
     p = re.compile("[a-zA-Z_][a-zA-Z0-9_]*")
     if p.fullmatch(identifier) is None:
         print(f"ERROR: <{identifier}> is not a valid C++ identifier (only digits, underscores, lowercase and uppercase Latin letters are permitted)")
-        exit(3)
+        sys.exit(3)
     elif identifier in CPP_KEYWORDS:
         print(f"ERROR: <{identifier}> is not a valid C++ identifier (it is a C++ keyword)")
-        exit(3)
+        sys.exit(3)
     else:
         isCorrect = True
     return isCorrect
@@ -101,14 +101,14 @@ def getCallbackName(elem):
                 callback = [temp[0].strip(" \t"), "true"]
             else:
                 print(f"ERROR: invalid 'cond' value (format: '<callback> is {{ true | false }}'): {elem.attrib['cond']}")
-                exit(3)
+                sys.exit(3)
 
     if callback is not None:
         if type(callback) is list:
             validateIdentifier(callback[0])
             if (callback[1] != "true") and (callback[1] != "false"):
                 print(f"ERROR: invalid 'cond' value (format: '<callback> is {{ true | false }}'): {elem.attrib['cond']}")
-                exit(3)
+                sys.exit(3)
         else:
             validateIdentifier(callback)
 
@@ -226,7 +226,7 @@ def parseScxmlStates(parentElement, rootDir, namePrefix):
             if len(initialStates) == 0:
                 print(f"ERROR: <initial> element doesn't have transition defined or that transition "
                       f"doesnt have target (parent state [{parentElement.attrib.get('id', 'scxml')}])\n{dumpXmlElement(parentElement)}")
-                exit(3)
+                sys.exit(3)
 
     # default initial state: first child state in document order (parallel states enter all children;
     # composed parents get their initial state from the included file)
@@ -246,7 +246,7 @@ def parseScxmlStates(parentElement, rootDir, namePrefix):
             states += subScxml
         else:
             print(f"ERROR: can't load included file: <{parentElement.attrib['src']}>")
-            exit(4)
+            sys.exit(4)
 
     for curNode in stateNodes:
         for curState in xmlFindAll(parentElement, curNode):
@@ -268,10 +268,10 @@ def parseScxmlStates(parentElement, rootDir, namePrefix):
                             states += subScxml
                         else:
                             print(f"ERROR: failed to load included file: [{includePath}]")
-                            exit(4)
+                            sys.exit(4)
                     else:
                         print(f"ERROR: include statement doesn't have href attribute defined\n{dumpXmlElement(curState)}")
-                        exit(5)
+                        sys.exit(5)
                 else:
                     newState = {"id": namePrefix + curState.attrib["id"],
                                 "type": STATETYPE_REGULAR,
@@ -356,7 +356,7 @@ def parseScxmlStates(parentElement, rootDir, namePrefix):
             if curTarget not in childIds:
                 print(f"ERROR: initial state <{curTarget}> is not a child state of <{parentElement.attrib.get('id', 'scxml')}>"
                       f"\n{dumpXmlElement(parentElement)}")
-                exit(3)
+                sys.exit(3)
     return states
 
 
@@ -507,7 +507,7 @@ def validateModel(hsm, scxmlPath):
     for curError in errors:
         print(curError)
     if len(errors) > 0:
-        exit(3)
+        sys.exit(3)
 
 
 # ==========================================================================================================
@@ -1358,7 +1358,7 @@ def generate_code(scxmlPath, dest_dir, class_name, class_suffix, template_hpp=No
         generateCppCode(hsm, destHpp, destCpp, class_name, class_suffix, template_hpp, template_cpp)
     else:
         print(f"[scxml2gen] ERROR: failed to parse SCXML: [{scxmlPath}]")
-        exit(2)
+        sys.exit(2)
 
 
 def generate_diagram(scxmlPath, out, left2right):
@@ -1373,7 +1373,7 @@ def generate_diagram(scxmlPath, out, left2right):
         generatePlantuml(hsm, out, left2right)
     else:
         print(f"[scxml2gen] ERROR: failed to parse SCXML: [{scxmlPath}]")
-        exit(2)
+        sys.exit(2)
 
 # ==========================================================================================================
 # MAIN
@@ -1409,18 +1409,18 @@ if __name__ == "__main__":
         if (args.scxml is None) or (args.class_name is None) or (args.template_hpp is None) or (
                 args.template_cpp is None):
             print("ERROR: scxml, class_name, template_hpp or template_cpp was not provided")
-            exit(1)
+            sys.exit(1)
         if ((args.dest_hpp is None) and (args.dest_cpp is not None)) or (
                 (args.dest_hpp is not None) and (args.dest_cpp is None)):
             print("ERROR: both dest_cpp and dest_hpp must be provided")
-            exit(1)
+            sys.exit(1)
         if (args.dest_hpp is None) and (args.dest_cpp is None) and (args.dest_dir is None):
             print("ERROR: destination was not provided")
-            exit(1)
+            sys.exit(1)
     elif args.plantuml:
         if args.out is None:
             print("ERROR: -out option was not specified")
-            exit(1)
+            sys.exit(1)
 
     # ==========================================================================================================
     if args.code:
@@ -1429,4 +1429,4 @@ if __name__ == "__main__":
         generate_diagram(args.scxml, args.out, args.left2right)
     else:
         print("ERROR: must specify -code or -plantuml")
-        exit(1)
+        sys.exit(1)

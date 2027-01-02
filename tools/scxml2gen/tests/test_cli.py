@@ -1,9 +1,11 @@
 """Command-line interface: SWR_HSM_162..166, 168, 170."""
 import os
+import subprocess
+import sys
 
 import pytest
 
-from conftest import TEMPLATE_CPP, TEMPLATE_HPP
+from conftest import TEMPLATE_CPP, TEMPLATE_HPP, TOOL
 
 BODY = '<state id="A"><transition event="GO" target="B"/></state><state id="B"/>'
 
@@ -115,6 +117,18 @@ def test_166_model_error_exit_nonzero(tool, body):
     # lobster-trace: HSMCPP.SWR_HSM_166
     assert tool.code(tool.scxml(body)).returncode != 0
     assert tool.diagram(tool.scxml(body)).returncode != 0
+
+
+def test_166_errors_do_not_depend_on_the_site_module(tool):
+    # lobster-trace: HSMCPP.SWR_HSM_166
+    # the exit builtin only exists when the site module is loaded (python -S, embedded interpreters)
+    for body in ('<state id="1bad"/>', '<state id="A"><transition event="E" target="Nowhere"/></state>'):
+        src = tool.scxml(body)
+        proc = subprocess.run([sys.executable, "-S", str(TOOL), "-code", "-s", str(src), "-c", "Gen",
+                               "-thpp", str(TEMPLATE_HPP), "-tcpp", str(TEMPLATE_CPP), "-d", str(tool.out)],
+                              capture_output=True, text=True)
+        assert proc.returncode == 3
+        assert "Traceback" not in proc.stderr
 
 
 def test_166_missing_input_exit_nonzero(tool):

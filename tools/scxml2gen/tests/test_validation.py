@@ -98,13 +98,11 @@ def test_174_invalid_root_initial_attribute(tool):
     fails(tool, '<state id="A"/>', 'initial="Nope"', needle="Nope")
 
 
-@pytest.mark.xfail(strict=True, reason="SWR_HSM_174: state initial attribute is not validated")
 def test_174_invalid_state_initial_attribute(tool):
     # lobster-trace: HSMCPP.SWR_HSM_174
     fails(tool, '<state id="A" initial="Nope"><state id="A1"/></state>', needle="Nope")
 
 
-@pytest.mark.xfail(strict=True, reason="SWR_HSM_174: initial attribute naming a non-child state is accepted")
 def test_174_initial_names_grandchild(tool):
     # lobster-trace: HSMCPP.SWR_HSM_174
     fails(tool, '<state id="A" initial="A11"><state id="A1"><state id="A11"/></state></state>', needle="A11")

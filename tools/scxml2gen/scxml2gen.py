@@ -160,11 +160,11 @@ def xmlFindAll(node, tag):
 
 def parseScxmlStates(parentElement, rootDir, namePrefix):
     # lobster-trace: HSMCPP.SWR_HSM_172
+    # lobster-trace: HSMCPP.SWR_HSM_174
     # lobster-trace: HSMCPP.SWR_HSM_087
     # lobster-trace: HSMCPP.SWR_HSM_088
     # lobster-trace: HSMCPP.SWR_HSM_116
     # lobster-trace: HSMCPP.SWR_HSM_118
-    # lobster-trace: HSMCPP.SWR_HSM_174
     # lobster-trace: HSMCPP.SWR_HSM_179
     # lobster-trace: HSMCPP.SWR_HSM_182
     # lobster-trace: HSMCPP.SWR_HSM_183
@@ -178,7 +178,6 @@ def parseScxmlStates(parentElement, rootDir, namePrefix):
     stateNodes = nodesWithChildren + ["final", "history"]
     states = []
     initialStates = []
-    initialElementTargets = []
     initialStatesTransitions = {}
 
     # entry point can be defined in multiple ways:
@@ -193,7 +192,6 @@ def parseScxmlStates(parentElement, rootDir, namePrefix):
                 if "target" in initialTransition.attrib:
                     initialStateName = namePrefix + initialTransition.attrib["target"]
                     initialStates.append(initialStateName)
-                    initialElementTargets.append(initialStateName)
 
                     if any(value in initialTransition.attrib for value in ["event", "cond"]):
                         transitionInfo = {}
@@ -322,13 +320,13 @@ def parseScxmlStates(parentElement, rootDir, namePrefix):
                             break
                     states.append(newState)
 
-    # targets of <initial> transitions must be direct children (composed states are prefixed, so skip
-    # parents which get children from another file)
+    # initial states (attribute or <initial> transitions) must be direct children (composed states are
+    # prefixed, so skip parents which get children from another file)
     if ('src' not in parentElement.attrib) and (xmlFind(parentElement, "include") is None):
         childIds = [curChild["id"] for curChild in states]
-        for curTarget in initialElementTargets:
+        for curTarget in initialStates:
             if curTarget not in childIds:
-                print(f"ERROR: initial transition target <{curTarget}> is not a child state of <{parentElement.attrib.get('id', 'scxml')}>"
+                print(f"ERROR: initial state <{curTarget}> is not a child state of <{parentElement.attrib.get('id', 'scxml')}>"
                       f"\n{dumpXmlElement(parentElement)}")
                 exit(3)
     return states

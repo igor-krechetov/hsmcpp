@@ -14,6 +14,15 @@ STATETYPE_REGULAR = "regular"
 
 TIMER_EVENT_PREFIX = "ON_TIMER_"
 
+# reserved words of C++ up to C++20
+CPP_KEYWORDS = frozenset("""alignas alignof and and_eq asm auto bitand bitor bool break case catch char char8_t char16_t
+    char32_t class compl concept const const_cast consteval constexpr constinit continue co_await co_return co_yield
+    decltype default delete do double dynamic_cast else enum explicit export extern false float for friend goto if
+    inline int long mutable namespace new noexcept not not_eq nullptr operator or or_eq private protected public
+    register reinterpret_cast requires return short signed sizeof static static_assert static_cast struct switch
+    template this thread_local throw true try typedef typeid typename union unsigned using virtual void volatile
+    wchar_t while xor xor_eq""".split())
+
 # ==========================================================================================================
 # FUNCTIONS
 def isStateActionDefinition(identifier):
@@ -33,9 +42,12 @@ def isStateActionDefinition(identifier):
 def validateIdentifier(identifier):
     # lobster-trace: HSMCPP.SWR_HSM_171
     isCorrect = False
-    p = re.compile("^[a-zA-Z_]+[\w]*$")
-    if p.match(identifier) is None:
+    p = re.compile("[a-zA-Z_][a-zA-Z0-9_]*")
+    if p.fullmatch(identifier) is None:
         print(f"ERROR: <{identifier}> is not a valid C++ identifier (only digits, underscores, lowercase and uppercase Latin letters are permitted)")
+        exit(3)
+    elif identifier in CPP_KEYWORDS:
+        print(f"ERROR: <{identifier}> is not a valid C++ identifier (it is a C++ keyword)")
         exit(3)
     else:
         isCorrect = True
@@ -116,6 +128,8 @@ def getStateActions(elem):
                 if curScript.text is not None:
                     actionInfo = isStateActionDefinition(curScript.text)
                     if actionInfo[0] is True:
+                        # first argument is the timer name or the event name
+                        validateIdentifier(actionInfo[2][0].strip())
                         curActions.append({"action": actionInfo[1], "args": actionInfo[2]})
         if len(curActions) > 0:
             actions[nodeName + "_actions"] = curActions
@@ -199,6 +213,7 @@ def parseScxmlStates(parentElement, rootDir, namePrefix):
 
                         if "event" in initialTransition.attrib:
                             transitionInfo["event"] = initialTransition.attrib["event"]
+                            validateIdentifier(transitionInfo["event"])
                         if "cond" in initialTransition.attrib:
                             transitionInfo["condition"] = getCallbackName(initialTransition)
 
@@ -265,6 +280,7 @@ def parseScxmlStates(parentElement, rootDir, namePrefix):
                         newState["type"] = STATETYPE_FINAL
                         if "event" in curState.attrib:
                             newState["final_event"] = curState.attrib["event"]
+                            validateIdentifier(newState["final_event"])
 
                     if getTag(curState.tag) == "history":
                         newState["type"] = STATETYPE_HISTORY

@@ -45,12 +45,22 @@ def test_171_invalid_callback_name(tool):
     fails(tool, '<state id="A"><onentry><script>bad-cb</script></onentry></state>', needle="bad-cb")
 
 
+@pytest.mark.parametrize("body", [
+    '<state id="A"><initial><transition target="A1" event="bad-ev"/></initial><state id="A1"/></state>',
+    '<state id="A"/><final id="Z" event="bad-ev"/>',
+    '<state id="A"><onentry><script>transition(bad-ev, 1)</script></onentry></state>',
+    '<state id="\u00e9tat"/>',
+])
+def test_171_other_invalid_names(tool, body):
+    # lobster-trace: HSMCPP.SWR_HSM_171
+    fails(tool, body)
+
+
 def test_171_valid_identifiers_accepted(tool):
     # lobster-trace: HSMCPP.SWR_HSM_171
     tool.generate('<state id="_a1"><transition event="E_1" target="_a1"/></state>')
 
 
-@pytest.mark.xfail(strict=True, reason="SWR_HSM_171: C++ keywords are accepted as identifiers")
 @pytest.mark.parametrize("body", [
     '<state id="class"/>',
     '<state id="A"><transition event="delete" target="A"/></state>',
@@ -61,7 +71,6 @@ def test_171_keyword_rejected(tool, body):
     fails(tool, body)
 
 
-@pytest.mark.xfail(strict=True, reason="SWR_HSM_171: timer names are not validated")
 def test_171_invalid_timer_name(tool):
     # lobster-trace: HSMCPP.SWR_HSM_171
     fails(tool, '<state id="A"><onentry><script>start_timer(bad-timer, 10, true)</script></onentry></state>')

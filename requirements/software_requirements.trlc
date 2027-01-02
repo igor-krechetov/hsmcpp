@@ -1250,11 +1250,11 @@ section "Code Generation" {
 
   Software_Requirement SWR_HSM_092 {
     summary     = "PlantUML Diagram Generation"
-    description = "The code generation tool SHALL produce PlantUML state diagram files from SCXML input. The generated diagrams SHALL represent states, transitions, guards, hierarchical relationships, and parallel regions."
+    description = "The code generation tool SHALL produce, from SCXML input, a state diagram file in PlantUML state diagram syntax that PlantUML renders without errors. The diagram SHALL represent every state, transition and hierarchy relation of the composed model using standard PlantUML state diagram notation."
     nature      = Nature.Functional
     criticality = Criticality.NonSafety
     verification = Verification_Method.Test
-    rationale   = "Generated diagrams provide always-up-to-date visual documentation."
+    rationale   = "Generated diagrams provide always-up-to-date visual documentation. Standard notation means any PlantUML renderer can display them; only content PlantUML does not define is specified separately."
     parent      = SYS_HSM_062
   }
 
@@ -1677,16 +1677,6 @@ section "Code Generation" {
       parent      = SYS_HSM_062
     }
 
-    Software_Requirement SWR_HSM_201 {
-      summary     = "Diagram State Content"
-      description = "The generated diagram SHALL list, inside each non-composite state, its state-changed callback, its entering callback and entry actions, and its exiting callback and exit actions. History states SHALL be drawn as shallow [H] or deep [H*] history markers, and transitions into a final state SHALL end in the final pseudostate."
-      nature      = Nature.Functional
-      criticality = Criticality.NonSafety
-      verification = Verification_Method.Test
-      rationale   = "Showing callbacks and actions in the state lets a reader see all application hooks of the model in one view."
-      parent      = SYS_HSM_062
-    }
-
     Software_Requirement SWR_HSM_202 {
       summary     = "Diagram Parallel Regions"
       description = "The generated diagram SHALL draw each direct child of a parallel state as a separate concurrent region of that parallel state."
@@ -1695,16 +1685,6 @@ section "Code Generation" {
       verification = Verification_Method.Test
       rationale   = "Drawing parallel regions like ordinary substates hides that they are active at the same time."
       parent      = SYS_HSM_062
-    }
-
-    Software_Requirement SWR_HSM_203 {
-      summary     = "Programmatic Diagram Interface"
-      description = "The code generation tool SHALL provide a Python-callable interface that loads an SCXML model and returns the PlantUML diagram text in memory. The interface SHALL accept optional highlighting of active states, of the most recent transition, of executed callbacks and actions, and of transitions blocked by a callback, with configurable highlight colors."
-      nature      = Nature.Functional
-      criticality = Criticality.NonSafety
-      verification = Verification_Method.Test
-      rationale   = "Diagnostic tools that replay execution logs draw the current state of the machine on the model diagram; reusing the generator's parser and renderer keeps that view consistent with generated code."
-      parent      = SYS_HSM_067
     }
 
   }

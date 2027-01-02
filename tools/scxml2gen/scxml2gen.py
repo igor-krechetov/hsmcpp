@@ -400,6 +400,7 @@ _parsingStack = []
 
 def parseScxml(path, namePrefix = ""):
     # lobster-trace: HSMCPP.SWR_HSM_087
+    # lobster-trace: HSMCPP.SWR_HSM_167
     # lobster-trace: HSMCPP.SWR_HSM_174
     hsm = None
     realPath = os.path.realpath(path)
@@ -408,11 +409,18 @@ def parseScxml(path, namePrefix = ""):
         print(f"ERROR: file includes itself (include cycle): [{path}]")
     elif os.path.exists(path):
         pathDir = os.path.dirname(path)
-        tree = ET.parse(path)
-        rootScxml = tree.getroot()
+        rootScxml = None
+        try:
+            rootScxml = ET.parse(path).getroot()
+        except ET.ParseError as err:
+            print(f"ERROR: malformed XML in [{path}]: {err}")
+        except (OSError, UnicodeDecodeError) as err:
+            print(f"ERROR: can't read file [{path}]: {err}")
 
         # TODO: check if other namespaces are possible
-        if ("{http://www.w3.org/2005/07/scxml}scxml" == rootScxml.tag) or ("scxml" == getTag(rootScxml.tag)):
+        if rootScxml is None:
+            pass
+        elif ("{http://www.w3.org/2005/07/scxml}scxml" == rootScxml.tag) or ("scxml" == getTag(rootScxml.tag)):
             if "initial" in rootScxml.attrib:
                 initialState = namePrefix + rootScxml.attrib["initial"]
             else:

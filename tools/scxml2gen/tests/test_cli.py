@@ -145,7 +145,6 @@ def test_167_unreadable_input_reported_as_error(tool):
     assert "Traceback" not in res.output
 
 
-@pytest.mark.xfail(strict=True, reason="SWR_HSM_167: malformed XML ends in a raw ParseError traceback")
 def test_167_malformed_xml_reported_as_error(tool):
     # lobster-trace: HSMCPP.SWR_HSM_167
     src = tool.write("broken.scxml", "<scxml><state id='A'></scxml>")
@@ -215,3 +214,27 @@ def test_170_output_independent_of_hash_seed(tool):
         assert res.returncode == 0, res.output
         outputs.add((res.read("GenBase.hpp"), res.read("GenBase.cpp")))
     assert len(outputs) == 1
+
+
+def test_167_unreadable_file_reported_as_error(tool):
+    # lobster-trace: HSMCPP.SWR_HSM_167
+    src = tool.scxml(BODY, name="locked.scxml")
+    src.chmod(0)
+    try:
+        if src.read_bytes() is not None:  # running as root: permissions do not apply
+            pytest.skip("file is readable despite mode 000")
+    except PermissionError:
+        pass
+    res = tool.code(src)
+    assert res.returncode != 0
+    assert "ERROR" in res.output and "locked.scxml" in res.output
+    assert "Traceback" not in res.output
+
+
+def test_167_malformed_included_file_names_the_include(tool):
+    # lobster-trace: HSMCPP.SWR_HSM_167
+    tool.write("broken.scxml", "<scxml><state></scxml>")
+    res = tool.code(tool.scxml('<state id="A" src="broken.scxml"/>'))
+    assert res.returncode != 0
+    assert "ERROR" in res.output and "broken.scxml" in res.output
+    assert "Traceback" not in res.output

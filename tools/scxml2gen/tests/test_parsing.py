@@ -205,3 +205,31 @@ def test_211_final_without_event_has_no_completion_event(tool):
     # lobster-trace: HSMCPP.SWR_HSM_211
     _, cpp = tool.generate('<state id="A"/><final id="Done"/>')
     assert "registerFinalState<GenBase>(GenStates::Done, hsmcpp::INVALID_HSM_EVENT_ID" in cpp
+
+
+def _deps(tool, path):
+    res = tool.run("-code", "-print_deps", "-s", path)
+    assert res.returncode == 0, res.output
+    return [line for line in res.stdout.splitlines() if line]
+
+
+def test_207_print_deps_lists_transitive_includes(tool):
+    # lobster-trace: HSMCPP.SWR_HSM_207
+    tool.write("a/leaf.scxml", scxml_doc('<state id="Leaf"/>'))
+    tool.write("a/mid.scxml", scxml_doc('<state id="Mid" src="leaf.scxml"/>'))
+    top = tool.scxml(f'<state id="T" src="a/mid.scxml"/><state id="X" {XI}><xi:include href="a/leaf.scxml"/></state>')
+    assert _deps(tool, top) == [str(tool.tmp / "a/mid.scxml"), str(tool.tmp / "a/leaf.scxml")]
+    assert not list(tool.out.iterdir())  # nothing is generated
+
+
+def test_207_print_deps_handles_cycles_missing_files_and_invoke_src(tool):
+    # lobster-trace: HSMCPP.SWR_HSM_207
+    tool.write("b.scxml", scxml_doc('<state id="B" src="model.scxml"/>'))
+    top = tool.scxml('<state id="A" src="b.scxml"><invoke src="not_an_include.scxml"/></state>'
+                     '<state id="M" src="missing.scxml"/>')
+    assert _deps(tool, top) == [str(tool.tmp / "b.scxml")]
+
+
+def test_207_print_deps_without_includes_prints_nothing(tool):
+    # lobster-trace: HSMCPP.SWR_HSM_207
+    assert _deps(tool, tool.scxml('<state id="A"/>')) == []

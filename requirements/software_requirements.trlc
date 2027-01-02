@@ -1413,12 +1413,12 @@ section "Code Generation" {
     }
 
     Software_Requirement SWR_HSM_176 {
-      summary     = "Inconsistent Callback Usage"
-      description = "The code generation tool SHALL report an error when the same callback name is used in two roles that require different callback signatures."
+      summary     = "Callback Reuse Across Roles"
+      description = "The code generation tool SHALL accept the same callback name in several roles. Roles that receive the transition arguments (state-changed, entering, transition and guard) SHALL share one method declaration, returning a Boolean result when at least one of those roles requires it and nothing otherwise. A name used as an exiting callback, which receives no arguments, SHALL additionally be declared as a separate overload without parameters. The generated registration code SHALL bind each role to the method with the matching parameter list."
       nature      = Nature.Functional
       criticality = Criticality.NonSafety
       verification = Verification_Method.Test
-      rationale   = "One C++ method cannot have two signatures with the same parameters; without this check the conflict only shows up as a compiler error in generated code."
+      rationale   = "A single handler is often meaningful in several roles. Roles with the same parameter list can share one method because a method returning a Boolean result can be called wherever the result is ignored; C++ overloads resolve the different parameter list of exiting callbacks."
       parent      = SYS_HSM_061
     }
 
@@ -1560,7 +1560,7 @@ section "Code Generation" {
 
     Software_Requirement SWR_HSM_190 {
       summary     = "Callback Declarations"
-      description = "The generated class SHALL declare one pure virtual method for every distinct callback name in the model. State-changed and transition callbacks SHALL receive the transition arguments and return nothing. Entering callbacks and guard conditions SHALL receive the transition arguments and return a Boolean result. Exiting callbacks SHALL receive no arguments and return a Boolean result."
+      description = "The generated class SHALL declare one pure virtual method for every distinct combination of callback name and parameter list in the model. State-changed and transition callbacks SHALL receive the transition arguments, entering callbacks and guard conditions SHALL receive the transition arguments and return a Boolean result, and exiting callbacks SHALL receive no arguments and return a Boolean result."
       nature      = Nature.Functional
       criticality = Criticality.NonSafety
       verification = Verification_Method.Test

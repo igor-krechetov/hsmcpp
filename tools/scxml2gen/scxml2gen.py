@@ -416,8 +416,14 @@ def iterStates(states):
 
 def validateModel(hsm, scxmlPath):
     # lobster-trace: HSMCPP.SWR_HSM_172
+    # lobster-trace: HSMCPP.SWR_HSM_173
     errors = []
-    knownIds = set(curState["id"] for curState in iterStates(hsm))
+    knownIds = set()
+
+    for curState in iterStates(hsm):
+        if curState["id"] in knownIds:
+            errors.append(f"ERROR: state <{curState['id']}> is defined more than once [{scxmlPath}]")
+        knownIds.add(curState["id"])
 
     for curState in iterStates(hsm):
         for curTransition in curState["transitions"]:

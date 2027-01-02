@@ -82,13 +82,11 @@ def test_172_defined_target_accepted(tool):
     tool.generate('<state id="A"><transition event="GO" target="B"/></state><state id="B"/>')
 
 
-@pytest.mark.xfail(strict=True, reason="SWR_HSM_173: duplicate state identifiers are not detected")
 def test_173_duplicate_state_identifier(tool):
     # lobster-trace: HSMCPP.SWR_HSM_173
     fails(tool, '<state id="A"/><state id="B"><state id="A"/></state>', needle="A")
 
 
-@pytest.mark.xfail(strict=True, reason="SWR_HSM_173: duplicate state identifiers are not detected")
 def test_173_duplicate_after_prefixing(tool):
     # lobster-trace: HSMCPP.SWR_HSM_173
     tool.write("sub.scxml", scxml_doc('<state id="X"/>'))

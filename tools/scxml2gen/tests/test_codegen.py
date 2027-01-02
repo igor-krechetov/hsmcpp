@@ -162,14 +162,12 @@ def test_187_entry_point_and_timer_events_defined(tool):
     assert {"EV_EP", "ON_TIMER_X"} <= _events(hpp)
 
 
-@pytest.mark.xfail(strict=True, reason="SWR_HSM_187: events of transition() actions are not defined")
 def test_187_action_event_defined(tool):
     # lobster-trace: HSMCPP.SWR_HSM_187
     hpp, cpp = tool.generate('<state id="A"><onentry><script>transition(EV_ACT, 1)</script></onentry></state>')
     assert "EV_ACT" in _events(hpp)
 
 
-@pytest.mark.xfail(strict=True, reason="SWR_HSM_187: final state event is not defined")
 def test_187_final_event_defined(tool):
     # lobster-trace: HSMCPP.SWR_HSM_187
     hpp, _ = tool.generate('<state id="A"/><final id="Done" event="FINISHED"/>')

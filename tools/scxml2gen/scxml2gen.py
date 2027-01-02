@@ -546,7 +546,7 @@ def prepareRegisterActionFunction(state, eventsEnum, timersEnum, trigger, action
             timerName = f"{timersEnum}::{actionInfo['args'][0]}"
             func = f"(void)registerStateAction({state}, {actionTrigger}, {action}, static_cast<hsmcpp::TimerID_t>({timerName}){args});"
         else:
-            eventName = f"{eventsEnum}::{actionInfo['args'][0]}"
+            eventName = f"{eventsEnum}::{actionInfo['args'][0].strip()}"
             func = f"(void)registerStateAction({state}, {actionTrigger}, {action}, {eventName}{args});"
     return func
 
@@ -722,6 +722,8 @@ def generateCppCode(hsm, pathHpp, pathCpp, class_name, class_suffix, template_hp
                     for curAction in curState['actions'][actionTrigger]:
                         if '_timer' in curAction['action']:
                             genVars["ENUM_TIMERS_ITEM"].add(curAction['args'][0])
+                        elif curAction['action'] == 'transition':
+                            genVars["ENUM_EVENTS_ITEM"].add(curAction['args'][0].strip())
                         stateId = f"{getStateEnumValue(genVars, curState['id'])}"
                         genVars["REGISTER_ACTIONS"].append(prepareRegisterActionFunction(stateId,
                                                                                          genVars['ENUM_EVENTS'],
@@ -737,6 +739,7 @@ def generateCppCode(hsm, pathHpp, pathCpp, class_name, class_suffix, template_hp
             if (curState["type"] != STATETYPE_HISTORY):
                 if curState["type"] == STATETYPE_FINAL:
                     if "final_event" in curState:
+                        genVars["ENUM_EVENTS_ITEM"].add(curState['final_event'])
                         finalEventID = f"{getEventEnumValue(genVars, curState['final_event'])}"
                     else:
                         finalEventID = "hsmcpp::INVALID_HSM_EVENT_ID"
